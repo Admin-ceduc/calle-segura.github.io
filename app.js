@@ -648,7 +648,7 @@ async function render(skipData = false) {
   }
   if (!S.user) { S.reports = S.reports.filter(report => report.public_view); S.filter = 'all'; S.sel = null; }
   const app = $('#app');
-  if (route.startsWith('muni')) {
+  if (route === 'muni' || route.startsWith('muni/')) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
