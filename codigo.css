@@ -347,7 +347,7 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:8px 12px}
   .logo{gap:7px;font-size:16px}
   .logo img{width:36px;height:36px}
-  .bar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:static;grid-column:1 / -1;grid-row:2;left:auto;top:auto;bottom:auto;z-index:auto;max-width:none;margin:3px 0 0;padding:4px;transform:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:none}
+  .bar nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;position:static;grid-column:1 / -1;grid-row:2;left:auto;top:auto;bottom:auto;z-index:auto;max-width:none;margin:3px 0 0;padding:4px;transform:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:none}
   .bar nav a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px 5px;border-radius:10px;text-align:center;white-space:nowrap}
   .bar nav a.on{background:#fff;color:var(--g);box-shadow:0 2px 6px rgba(0,0,0,.12)}
   .bar nav a:not(.on):hover{background:rgba(255,255,255,.1)}
@@ -397,3 +397,21 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .sos{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+
+/* ---------- suscripción municipal ---------- */
+.municipal-subscription{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr);gap:24px;align-items:start;max-width:1080px;margin:48px auto}
+.municipal-subscription-copy{padding:10px 0}
+.subscription-kicker{margin:0 0 10px;color:var(--g2);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.municipal-subscription .lead{max-width:620px}
+.municipal-plan{padding:28px;box-shadow:var(--sh-lg)}
+
+.municipal-plan h2{margin-bottom:14px}
+.subscription-features{display:grid;gap:12px;margin:16px 0 22px;padding-left:22px}
+.subscription-features li::marker{color:var(--g2)}
+.subscription-price{margin:0 0 14px;font-size:18px;font-weight:800;color:var(--g)}
+.subscription-cta{width:100%;margin-top:4px}
+.subscription-cta:disabled{opacity:.62;cursor:not-allowed;filter:none;transform:none}
+.subscription-note{margin-top:12px}
+.municipal-notice{margin-top:20px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--g2) 32%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--g2) 8%,var(--surf));color:var(--ink);font-weight:600}
+@media(max-width:860px){.municipal-subscription{grid-template-columns:1fr;gap:16px;margin:20px auto}.municipal-subscription-copy{padding:0}.municipal-plan{padding:22px}}
