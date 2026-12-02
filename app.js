@@ -637,7 +637,7 @@ function go(path, replace = false) {
 let lastRoute = null, renderGeneration = 0;
 async function render(skipData = false) {
   const generation = ++renderGeneration;
-  const route = routeFromLocation();   if (route === 'municipios') return go('/', true);
+  const route = routeFromLocation();
   if (route !== 'reportar') {
     if ($('#picker-panel')?.classList.contains('expanded')) setPickerExpanded(false);
     clearReportPhoto();
