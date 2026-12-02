@@ -415,3 +415,16 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .subscription-note{margin-top:12px}
 .municipal-notice{margin-top:20px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--g2) 32%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--g2) 8%,var(--surf));color:var(--ink);font-weight:600}
 @media(max-width:860px){.municipal-subscription{grid-template-columns:1fr;gap:16px;margin:20px auto}.municipal-subscription-copy{padding:0}.municipal-plan{padding:22px}}
+
+.rail-account{display:flex;align-items:center;gap:10px;padding:12px 10px;margin:12px 8px;border-block:1px solid rgba(255,255,255,.14)}
+.rail-avatar{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:50%;background:#fff;color:var(--g);font-weight:800}
+.rail-account>div{min-width:0;display:grid;gap:3px}
+.rail-account strong,.rail-account small{overflow-wrap:anywhere}
+.rail-account strong{color:#fff;font-size:13px}
+.rail-account small{color:rgba(255,255,255,.72);font-size:11px}
+.muni-monthly-report{margin:16px 0;display:flex;justify-content:space-between;align-items:center;gap:20px}
+.muni-monthly-report h2{margin:0 0 6px}
+.muni-monthly-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.muni-monthly-controls label{display:grid;gap:6px;color:var(--mute);font-size:13px;font-weight:700}
+.muni-monthly-controls input{min-height:42px}
+@media(max-width:720px){.muni-monthly-report{align-items:stretch;flex-direction:column}.muni-monthly-controls{align-items:stretch}.muni-monthly-controls button{width:100%}}
