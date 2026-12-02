@@ -217,7 +217,7 @@ function shell(route, body) {
   const on = r => route === r ? 'on' : '';
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
-    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${who}</div></header>
+    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a><a class="${on('municipios')}" href="#/municipios">Municipios</a></nav>${who}</div></header>
     <main class="view">${body}</main>`;
 }
 function muniShell(route, body) {
@@ -243,13 +243,35 @@ function vInicio() {
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
-    <div class="sos"><b>¿Emergencia en curso? Llama primero:</b><a href="tel:133">133 Carabineros</a><a href="tel:132">132 Bomberos</a><a href="tel:131">131 Ambulancia</a></div></div>
+    <div class="sos"><b>¿Necesitas ayuda?</b> Envía tu reporte por Calle Segura para que el municipio lo gestione en su sistema.</div></div>
     ${welcomePanel}</section>
     ${stats(S.reports)}
     <h2>Así funciona</h2><div class="steps">
     <div class="box"><div class="n">1</div><h3>Marca el lugar</h3><p>Toca el mapa donde ocurre lo que quieres reportar.</p></div>
     <div class="box"><div class="n">2</div><h3>Cuéntanos qué pasa</h3><p>Elige si es emergencia o problema y describe brevemente.</p></div>
     <div class="box"><div class="n">3</div><h3>Sigue el estado</h3><p>Nuevo, visto, en curso o resuelto: lo ves en el mapa.</p></div></div>`;
+}
+function vMunicipios() {
+  return `<section class='municipal-subscription'>
+    <div class='municipal-subscription-copy'>
+      <p class='subscription-kicker'>SERVICIO PARA MUNICIPIOS</p>
+      <h1>Una suscripción para coordinar la atención local.</h1>
+      <p class='lead'>Calle Segura ayuda a los municipios a centralizar reportes vecinales, coordinar equipos y dar seguimiento a cada caso desde un solo panel.</p>
+      <div class='municipal-notice'>Suscripción institucional con cotización personalizada.</div>
+    </div>
+    <article class='box municipal-plan'>
+      <p class='subscription-kicker'>PLAN MUNICIPAL</p>
+      <h2>Herramientas para el equipo municipal</h2>
+      <ul class='subscription-features'>
+        <li>Panel para revisar, priorizar y asignar reportes.</li>
+        <li>Mapa y seguimiento del estado de cada caso.</li>
+        <li>Gestión de funcionarios y notificaciones.</li>
+      </ul>
+      <p class='subscription-price'>Precio y alcance a cotizar</p>
+      <button class='btn pr subscription-cta' type='button' disabled>Solicitar cotización</button>
+      <p class='hint subscription-note'>El canal de contacto está en preparación. No se realizan cobros en línea.</p>
+    </article>
+  </section>`;
 }
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
@@ -273,13 +295,11 @@ function vMapa() {
     <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
 }
 function vReportar() {
-  if (!S.user) return `<h2>¿Necesitas ayuda ahora?</h2>
-    <aside class="report-emergency" aria-label="Teléfonos de emergencia"><b>Si hay peligro inmediato, llama primero; este sitio no despacha emergencias.</b><a href="tel:133">133 Carabineros</a><a href="tel:132">132 Bomberos</a><a href="tel:131">131 Ambulancia</a></aside>
-    <div class="auth box"><h2>Reportar en Calle Segura</h2><p class="hint">Para enviar un reporte y hacer seguimiento, ingresa o crea una cuenta. Si no tienes cuenta, puedes registrarte rápidamente.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a><a class="btn ghost full" style="margin-top:10px" href="#/registrar">Crear una cuenta</a></div>`;
+  if (!S.user) return `<div class="auth box"><h2>Reporta en Calle Segura</h2><p class="hint">Inicia sesión o crea una cuenta para que el municipio reciba y gestione tu reporte.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a><a class="btn ghost full" style="margin-top:10px" href="#/registrar">Crear una cuenta</a></div>`;
   const f = S.form;
   const categories = S.type === 'em' ? (CATS.em[f.service || 'Carabineros'] || CATS.em.Carabineros) : CATS.pr;
   return `<h2 id="report-title">Nuevo <em>reporte</em></h2>
-    <aside class="report-emergency" aria-label="Teléfonos de emergencia"><b>¿Emergencia inmediata?</b><span>Llama primero:</span><a href="tel:133">133 Carabineros</a><a href="tel:132">132 Bomberos</a><a href="tel:131">131 Ambulancia</a></aside>
+    <aside class="municipal-notice" aria-label="Sistema municipal de atención">Los reportes se envían al sistema municipal para su gestión y seguimiento.</aside>
     <div class="report-progress" id="report-progress" aria-live="polite"><div class="report-progress-copy"><span id="report-step-current">1 de 3</span><b id="report-step-label">Tipo y categoría</b></div><div class="report-progress-track"><span id="report-progress-fill"></span></div></div>
     <div class="two report-layout" id="report-layout" data-report-step="1"><form class="box report-form" id="rform" novalidate>
     <section class="report-step" data-step="1" aria-label="Tipo y categoría">
@@ -632,7 +652,7 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, municipios: vMunicipios, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
