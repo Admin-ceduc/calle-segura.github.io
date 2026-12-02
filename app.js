@@ -25,7 +25,7 @@ const S = {
   user: loadUser(), reports: [], users: [], notifications: [],
   filter: 'all', muniSearch: '', muniStatus: 'all', muniType: 'all',
   muniPriority: 'all', muniAssignee: 'all',
-  sel: null, type: 'em', pick: null, photo: null, form: {}, tracking: null
+  sel: null, type: 'em', pick: null, photo: null, form: {}
 };
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -292,7 +292,7 @@ function vMapa() {
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
   return `<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtro">${seg}</div>
     <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el detalle${S.sel ? ' · <a href="#/mapa" data-clear>quitar selección</a>' : ''}.</p>${reportAction}</div>
-    <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
+    <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}</div></div>`;
 }
 function vReportar() {
   if (!S.user) return `<div class="auth box"><h2>Reporta en Calle Segura</h2><p class="hint">Inicia sesión o crea una cuenta para que el municipio reciba y gestione tu reporte.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a><a class="btn ghost full" style="margin-top:10px" href="#/registrar">Crear una cuenta</a></div>`;
@@ -312,7 +312,7 @@ function vReportar() {
     <section class="report-step" data-step="2" aria-label="Detalles del reporte">
     <label for="desc">Descripción (opcional)</label><textarea id="desc" placeholder="Agrega detalles si los tienes">${esc(f.desc || '')}</textarea>
     <label for="addr">Dirección o referencia</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
-    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> Si es un robo o asalto, compartir mi ubicación en vivo mientras la página esté abierta.</label>
+
     <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Disponible para Bomberos o reportes de Problema. Puedes tomarla ahora o elegirla desde tu galería. Máximo 5 MB; JPG, PNG o WebP.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
@@ -364,7 +364,7 @@ function setCategoryOptions(selected = '') {
   select.innerHTML = categories.map(category => `<option ${category === chosen ? 'selected' : ''}>${category}</option>`).join('');
 }
 function saveReportForm() {
-  S.form = { desc: $('#desc')?.value || '', addr: $('#addr')?.value || '', customCat: $('#customcat')?.value || '', service: $('#service')?.value || '', category: $('#cat')?.value || '', track: $('#track-location')?.checked || false };
+  S.form = { desc: $('#desc')?.value || '', addr: $('#addr')?.value || '', customCat: $('#customcat')?.value || '', service: $('#service')?.value || '', category: $('#cat')?.value || '' };
 }
 function setReportStep(step) {
   const layout = $('#report-layout');
@@ -405,38 +405,6 @@ function useGps() {
     const message = error.code === 1 ? 'Permite el acceso a la ubicación' : error.code === 2 ? 'No se pudo encontrar tu ubicación' : 'El GPS tardó demasiado';
     toast(message);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-}
-function stopLiveTracking(showMessage = true) {
-  if (S.tracking?.watchId != null) navigator.geolocation.clearWatch(S.tracking.watchId);
-  S.tracking = null;
-  if (showMessage) toast('Seguimiento de ubicación detenido');
-}
-function startLiveTracking(reportId) {
-  if (!navigator.geolocation) { toast('Este navegador no permite seguimiento GPS'); return; }
-  if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-    toast('El seguimiento requiere abrir el sitio mediante HTTPS');
-    return;
-  }
-  stopLiveTracking(false);
-  S.tracking = { reportId, watchId: null, lastSentAt: 0, announced: false };
-  const sendPosition = async position => {
-    const tracking = S.tracking;
-    if (!tracking || tracking.reportId !== reportId) return;
-    const now = Date.now();
-    if (now - tracking.lastSentAt < 15000) return;
-    tracking.lastSentAt = now;
-    try {
-      await api(`/api/reports/${reportId}/location`, { method: 'POST', body: { latitude: position.coords.latitude, longitude: position.coords.longitude } });
-      if (!tracking.announced) { tracking.announced = true; toast('Seguimiento activo: compartiendo ubicación cada 15 segundos'); }
-    } catch (error) {
-      stopLiveTracking(false);
-      toast(error.message);
-    }
-  };
-  S.tracking.watchId = navigator.geolocation.watchPosition(sendPosition, () => {
-    stopLiveTracking(false);
-    toast('No se pudo continuar el seguimiento de ubicación');
-  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
 }
 function vLogin() {
   return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2><p class="hint">Accede con tu correo y contraseña.</p>
@@ -832,7 +800,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#open-picker')) { setPickerExpanded(true); return; }
   if (t.closest('#close-picker')) { setPickerExpanded(false); return; }
   if (t.closest('[data-remove-photo]')) { clearReportPhoto(); return; }
-  if (t.closest('[data-stop-tracking]')) { stopLiveTracking(); render(); return; }
+
   if (t.closest('#usegps')) { useGps(); return; }
   const bl = t.closest('[data-block]');
   if (bl) {
@@ -923,8 +891,8 @@ document.addEventListener('submit', async e => {
         Object.entries(report).forEach(([key, value]) => body.append(key, String(value)));
         body.append('photo', S.photo, S.photo.name);
       }
-      const created = await api('/api/reports', { method: 'POST', body });
-      if (S.type === 'em' && category === 'Robo o asalto' && $('#track-location').checked) startLiveTracking(created.id);
+      await api('/api/reports', { method: 'POST', body });
+
       S.pick = null; S.form = {}; clearReportPhoto(); toast('Reporte enviado. ¡Gracias!'); go('/mapa');
     } catch (err) { toast(err.message); }
   }
