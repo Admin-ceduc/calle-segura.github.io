@@ -217,7 +217,7 @@ function shell(route, body) {
   const on = r => route === r ? 'on' : '';
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
-    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a><a class="${on('municipios')}" href="#/municipios">Municipios</a></nav>${who}</div></header>
+    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${who}</div></header>
     <main class="view">${body}</main>`;
 }
 function muniShell(route, body) {
@@ -637,7 +637,7 @@ function go(path, replace = false) {
 let lastRoute = null, renderGeneration = 0;
 async function render(skipData = false) {
   const generation = ++renderGeneration;
-  const route = routeFromLocation();
+  const route = routeFromLocation();   if (route === 'municipios') return go('/', true);
   if (route !== 'reportar') {
     if ($('#picker-panel')?.classList.contains('expanded')) setPickerExpanded(false);
     clearReportPhoto();
@@ -652,7 +652,7 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, municipios: vMunicipios, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
