@@ -224,7 +224,7 @@ function muniShell(route, body) {
   const on = r => route === r ? 'on' : '';
   const nuevos = S.reports.filter(r => r.status === 'Nuevo').length;
   return `<div class="muni"><nav class="rail" aria-label="Navegación municipal">
-    <a class="lg" href="#/muni"><img src="logo-calle-segura.png" alt=""><span>Calle Segura</span></a>
+    <a class="lg" href="#/muni"><img src="logo-calle-segura.png" alt=""><span>Calle Segura</span></a><div class='rail-account'><span class='rail-avatar'>${esc((S.user?.full_name || S.user?.email || 'M').slice(0, 1).toUpperCase())}</span><div><strong>${esc(S.user?.full_name || 'Cuenta municipal')}</strong><small>${esc(S.user?.email || '')}</small><small>${S.user?.role === 'admin' ? 'Administrador municipal' : 'Funcionario municipal'}</small></div></div>
     <a class="${on('muni')}" href="#/muni" title="Resumen">${ico('grid')}<span>Resumen</span></a>
     <a class="${on('muni/reportes')}" href="#/muni/reportes" title="Reportes">${ico('list')}<span>Reportes</span>${nuevos ? `<span class="badge">${nuevos}</span>` : ''}</a>
     <a class="${on('muni/usuarios')}" href="#/muni/usuarios" title="Usuarios">${ico('users')}<span>Usuarios</span></a>
@@ -468,7 +468,16 @@ function vRegister() {
 }
 
 /* ---------- portal municipal ---------- */
-function mResumen() {
+function muniMonthKey(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).format(date);
+}
+  function currentMuniMonth() { return muniMonthKey(new Date()); }
+  function reportsForMuniMonth(month) { return S.reports.filter(report => muniMonthKey(report.created_at) === month); }
+
+  
+  function mResumen() {
   const c = s => S.reports.filter(r => r.status === s).length, max = Math.max(1, ...STATUSES.map(c));
   const abiertos = S.reports.filter(r => r.status !== 'Resuelto');
   const urgentes = abiertos.filter(r => r.priority === 'Urgente').length;
@@ -479,7 +488,7 @@ function mResumen() {
     <div class='grid2 muni-summary-grid'><div class='box'><h3>Reportes por estado</h3><div class='bars'>${STATUSES.map(s => `<div><b>${c(s)}</b><i style='height:${c(s) / max * 100}%'></i>${s}</div>`).join('')}</div></div>
     <section class='box muni-queue'><div class='muni-queue-head'><div><h3>Atención prioritaria</h3><p class='hint'>${abiertos.length} abiertos · ${sinAsignar} sin responsable</p></div><a href='#/muni/reportes'>Ver todos</a></div>
       ${pendientes.map(municipalQueueCard).join('') || '<p class=hint>Todo al día</p>'}</section></div>
-    <div class='box' style='margin-top:16px'><h3>Mapa</h3>${mapHTML('all')}</div>`;
+    <section class='box muni-monthly-report'><div><p class='subscription-kicker'>INFORME MENSUAL</p><h2>Descarga de gestión</h2><p class='hint'>Elige el mes para descargar un resumen y el detalle de reportes.</p></div><div class='muni-monthly-controls'><label>Mes<input id='muni-report-month' type='month' value='${currentMuniMonth()}' max='${currentMuniMonth()}'></label><button class='btn pr' type='button' data-export-monthly-report>Descargar CSV</button></div></section><div class='box' style='margin-top:16px'><h3>Mapa</h3>${mapHTML('all')}</div>`;
 }
 function municipalQueueCard(report) {
   const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
@@ -588,6 +597,44 @@ function exportMuniReports() {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function exportMuniMonthlyReport() {
+  const month = $('#muni-report-month')?.value || currentMuniMonth();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > currentMuniMonth()) { toast('Selecciona un mes válido.'); return; }
+  const reports = reportsForMuniMonth(month);
+  const columns = [
+    ['Folio', report => report.id],
+    ['Tipo', report => report.type === 'em' ? 'Emergencia' : 'Problema'],
+    ['Categoría', report => report.category],
+    ['Servicio', report => report.emergency_service],
+    ['Descripción', report => report.description],
+    ['Dirección', report => report.address],
+    ['Estado', report => report.status],
+    ['Prioridad', report => report.priority || 'Normal'],
+    ['Responsable', report => report.assigned_name],
+    ['Creado', report => report.created_at],
+    ['Actualizado', report => report.updated_at]
+  ];
+  const summary = [
+    ['Período', month],
+    ['Total de reportes', reports.length],
+    ['Emergencias', reports.filter(report => report.type === 'em').length],
+    ['Problemas', reports.filter(report => report.type === 'pr').length],
+    ...STATUSES.map(status => [status, reports.filter(report => report.status === status).length]),
+    ['Sin responsable', reports.filter(report => !report.assigned_to).length]
+  ];
+  const rows = [csvCell('Informe mensual Calle Segura'), ...summary.map(([label, value]) => csvCell(label) + ',' + csvCell(value)), '', columns.map(([label]) => csvCell(label)).join(','), ...reports.map(report => columns.map(([, value]) => csvCell(value(report))).join(','))];
+  const blob = new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'calle-segura-informe-mensual-' + month + '.csv';
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function updateMuniReportRows() {
   const body = document.querySelector('.muni-table tbody');
   if (!body) return;
@@ -722,7 +769,7 @@ document.addEventListener('click', async e => {
     openReportMap(reportRow.dataset.reportMap);
     return;
   }
-  if (t.closest('[data-export-reports]')) { exportMuniReports(); return; }
+  if (t.closest('[data-export-reports]')) { exportMuniReports(); return; } if (t.closest('[data-export-monthly-report]')) { exportMuniMonthlyReport(); return; }
   const pin = t.closest('[data-pin]');
   if (pin) { S.sel = +pin.dataset.pin; render(); return; }
   if (t.closest('[data-clear]')) { S.sel = null; }
