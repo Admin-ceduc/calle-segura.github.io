@@ -22,7 +22,7 @@ const LEBU_CENTER = [-37.6163, -73.6511];
 const B = { minLat: -37.66, maxLat: -37.57, minLon: -73.70, maxLon: -73.60 };
 const LEBU_BOUNDS = [[B.minLat, B.minLon], [B.maxLat, B.maxLon]];
 const S = {
-  user: loadUser(), reports: [], users: [], notifications: [],
+  user: loadUser(), reports: [], publicReports: [], myReports: [], users: [], notifications: [],
   filter: 'all', muniSearch: '', muniStatus: 'all', muniType: 'all',
   muniPriority: 'all', muniAssignee: 'all',
   sel: null, type: 'em', pick: null, photo: null, form: {}
@@ -31,10 +31,10 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isStaff = () => S.user && ['staff', 'admin'].includes(S.user.role);
 
-async function api(path, opts) {
+async function api(path, opts, includeAuth = true) {
   if (API_UNCONFIGURED) throw new Error('El backend de Calle Segura todavía no está conectado.');
   const headers = {};
-  if (S.user?.token) headers.Authorization = `Bearer ${S.user.token}`;
+  if (includeAuth && S.user?.token) headers.Authorization = `Bearer ${S.user.token}`;
   const fetchOptions = opts ? { ...opts, headers } : { headers };
   if (opts?.body instanceof FormData) {
     fetchOptions.body = opts.body;
@@ -168,7 +168,8 @@ function initMaps() {
     if (el._leaflet_id) return;
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
-    const list = kind === 'filtered' ? S.reports.filter(r => S.filter === 'all' || r.type === S.filter) : S.reports;
+    const reports = kind === 'mine' ? S.myReports : location.hash.startsWith('#/muni') ? S.reports : S.publicReports;
+    const list = kind === 'picker' ? [] : kind === 'filtered' ? reports.filter(r => S.filter === 'all' || r.type === S.filter) : reports;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
     const center = point ? [point.lat, point.lon] : selectedReport ? [selectedReport.latitude, selectedReport.longitude] : LEBU_CENTER;
@@ -217,7 +218,7 @@ function shell(route, body) {
   const on = r => route === r ? 'on' : '';
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
-    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${who}</div></header>
+    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a>${S.user && !isStaff() ? `<a class="${on('mis-reportes')}" href="#/mis-reportes">Mis reportes</a>` : ''}</nav>${who}</div></header>
     <main class="view">${body}</main>`;
 }
 function muniShell(route, body) {
@@ -245,7 +246,7 @@ function vInicio() {
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
     <div class="sos"><b>¿Necesitas ayuda?</b> Envía tu reporte por Calle Segura para que el municipio lo gestione en su sistema.</div></div>
     ${welcomePanel}</section>
-    ${stats(S.reports)}
+    ${stats(S.publicReports)}<h2>Reportes públicos</h2><div class="grid2">${S.publicReports.map(reportCard).join('') || '<p class="hint">Aún no hay reportes públicos para mostrar.</p>'}</div>
     <h2>Así funciona</h2><div class="steps">
     <div class="box"><div class="n">1</div><h3>Marca el lugar</h3><p>Toca el mapa donde ocurre lo que quieres reportar.</p></div>
     <div class="box"><div class="n">2</div><h3>Cuéntanos qué pasa</h3><p>Elige si es emergencia o problema y describe brevemente.</p></div>
@@ -281,12 +282,18 @@ function reportCard(r) {
   const publicHint = r.public_view ? '<small class="hint">Ubicación aproximada; detalles privados ocultos.</small>' : '';
   return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}${description}${address}${publicHint}${photo}</div>`;
 }
+function vMisReportes() {
+  if (!S.user) return `<div class="auth box"><h2>Mis reportes</h2><p class="hint">Ingresa para consultar los reportes que has enviado.</p><a class="btn full" href="#/ingresar">Ingresar</a></div>`;
+  const list = S.myReports || [];
+  const shown = S.sel && list.some(report => report.id === S.sel) ? list.filter(report => report.id === S.sel) : list;
+  return `<h2>Mis <em>reportes</em></h2><p class="hint">Solo tú puedes ver los detalles y la ubicación exacta de tus reportes.</p><div class="two"><div class="box">${mapHTML('mine')}<p class="hint">Toca un pin para ver tu reporte${S.sel ? ' · <a href="#/mis-reportes" data-clear>quitar selección</a>' : ''}.</p></div><div>${shown.map(reportCard).join('') || '<p class="hint">Todavía no has enviado reportes.</p>'}</div></div>`;
+}
 function vMapa() {
 
-  const list = S.reports.filter(r => S.filter === 'all' || r.type === S.filter);
-  const filters = S.user ? [['all', 'Todos'], ['em', 'Emergencias'], ['pr', 'Problemas']] : [['all', 'Emergencias']];
+  const list = S.publicReports;
+  const filters = [['all', 'Emergencias']];
   const seg = filters.map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
-  const shown = S.sel ? list.filter(r => r.id === S.sel) : list;
+  const shown = S.sel && list.some(report => report.id === S.sel) ? list.filter(report => report.id === S.sel) : list;
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
@@ -452,7 +459,7 @@ function muniMonthKey(value) {
   const sinAsignar = abiertos.filter(r => !r.assigned_to).length;
   const pendientes = prioritySort(abiertos).slice(0, 4);
   return `<div class='banner'><div><h1>Panel <em>municipal</em></h1><p>${S.reports.filter(r => r.status === 'Nuevo').length} reportes nuevos esperan revisión.</p><p class='banner-alert'>${urgentes} urgentes · ${sinAsignar} sin responsable</p></div><a class='btn pr' href='#/muni/reportes'>Gestionar reportes</a></div>
-    ${stats(S.reports)}
+    ${stats(S.publicReports)}<h2>Reportes públicos</h2><div class="grid2">${S.publicReports.map(reportCard).join('') || '<p class="hint">Aún no hay reportes públicos para mostrar.</p>'}</div>
     <div class='grid2 muni-summary-grid'><div class='box'><h3>Reportes por estado</h3><div class='bars'>${STATUSES.map(s => `<div><b>${c(s)}</b><i style='height:${c(s) / max * 100}%'></i>${s}</div>`).join('')}</div></div>
     <section class='box muni-queue'><div class='muni-queue-head'><div><h3>Atención prioritaria</h3><p class='hint'>${abiertos.length} abiertos · ${sinAsignar} sin responsable</p></div><a href='#/muni/reportes'>Ver todos</a></div>
       ${pendientes.map(municipalQueueCard).join('') || '<p class=hint>Todo al día</p>'}</section></div>
@@ -659,7 +666,7 @@ async function render(skipData = false) {
   }
   if (route === 'salir') {
     try { await api('/api/logout', { method: 'POST' }); } catch {}
-    S.user = null; S.reports = []; S.users = []; S.notifications = []; S.filter = 'all'; S.sel = null; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
+    S.user = null; S.reports = []; S.myReports = []; S.users = []; S.notifications = []; S.filter = 'all'; S.sel = null; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
   }
   if (!S.user) { S.reports = S.reports.filter(report => report.public_view); S.filter = 'all'; S.sel = null; }
   const app = $('#app');
@@ -667,7 +674,7 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, 'mis-reportes': vMisReportes, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
@@ -676,9 +683,14 @@ async function render(skipData = false) {
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
   if (!skipData && (S.user || route === '' || route === 'mapa')) {
-    let shouldRefreshView = route === '' || route === 'mapa' || route === 'perfil' || route.startsWith('muni');
-    const requests = [api('/api/reports').then(reports => {
-      if (generation === renderGeneration && routeFromLocation() === route) S.reports = reports;
+    let shouldRefreshView = route === '' || route === 'mapa' || route === 'mis-reportes' || route === 'perfil' || route.startsWith('muni');
+    const publicRoute = route === '' || route === 'mapa';
+    const reportRequest = publicRoute ? api('/api/reports', undefined, false) : api('/api/reports');
+    const requests = [reportRequest.then(reports => {
+      if (generation === renderGeneration && routeFromLocation() === route) {
+        if (publicRoute) S.publicReports = reports;
+        else S.reports = reports;
+      }
     }).catch(error => {
       if (generation !== renderGeneration || routeFromLocation() !== route) return;
       if (error.status === 401 || error.status === 403) {
@@ -694,7 +706,14 @@ async function render(skipData = false) {
         toast(error.message);
       }
     })];
-    if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
+        if (route === 'mis-reportes') {
+      requests.push(api('/api/my-reports').then(reports => {
+        if (generation === renderGeneration && routeFromLocation() === route) S.myReports = reports;
+      }).catch(error => {
+        if (generation === renderGeneration && routeFromLocation() === route && error.status !== 401 && error.status !== 403) toast(error.message);
+      }));
+    }
+if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
       requests.push(api('/api/users?email=' + encodeURIComponent(S.user.email)).then(users => {
         if (generation === renderGeneration && routeFromLocation() === route) S.users = users;
       }).catch(error => {
@@ -864,7 +883,7 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'lform') {
     try {
-      S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
+      S.myReports = []; S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
       toast('Bienvenida/o, ' + (S.user.full_name || S.user.email));
       go(isStaff() ? '/muni' : '/', true);
@@ -872,7 +891,7 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'regform') {
     try {
-      S.user = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, password: $('#reg-pw').value } });
+      S.myReports = []; S.user = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, password: $('#reg-pw').value } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
       toast('Cuenta creada correctamente');
       go('/', true);
