@@ -168,7 +168,7 @@ function initMaps() {
     if (el._leaflet_id) return;
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
-    const reports = kind === 'mine' ? S.myReports : location.hash.startsWith('#/muni') ? S.reports : S.publicReports;
+    const reports = kind === 'mine' ? S.myReports : location.hash.startsWith('#/muni') ? S.reports : S.publicReports.filter(report => report.type === 'pr');
     const list = kind === 'picker' ? [] : kind === 'filtered' ? reports.filter(r => S.filter === 'all' || r.type === S.filter) : reports;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
@@ -240,7 +240,7 @@ function stats(list) {
 }
 function vInicio() {
   const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar huella</button>' : '';
-  const personalSummary = S.user && !isStaff() ? `<section class="box"><h2>Resumen de tus reportes</h2><p class="hint">Este conteo es solo de tus reportes.</p>${stats(S.myReports)}<a class="btn ghost" href="#/mis-reportes">Ver mis reportes y mapa</a></section>` : ""; const welcomePanel = `<div class="herocard">${mapHTML('all')}<p class="hint">El mapa público muestra emergencias no sensibles con ubicación aproximada. Los problemas solo aparecen para quien los reportó y el personal municipal.</p></div>`;
+  const personalSummary = S.user && !isStaff() ? `<section class="box"><h2>Resumen de tus reportes</h2><p class="hint">Este conteo es solo de tus reportes.</p>${stats(S.myReports)}<a class="btn ghost" href="#/mis-reportes">Ver mis reportes y mapa</a></section>` : ""; const welcomePanel = `<div class="herocard">${mapHTML('all')}<p class="hint">El mapa público muestra solo problemas con ubicación aproximada. Los detalles privados permanecen ocultos.</p></div>`;
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
@@ -290,9 +290,9 @@ function vMisReportes() {
 }
 function vMapa() {
 
-  const list = S.publicReports;
-  const filters = [['all', 'Emergencias']];
-  const seg = filters.map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
+  const list = S.publicReports.filter(report => report.type === 'pr');
+  const filters = [['pr', 'Problemas']];
+  const seg = filters.map(([k, l]) => `<button class="${(S.filter === 'all' ? k === 'pr' : S.filter === k) ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
   const shown = S.sel && list.some(report => report.id === S.sel) ? list.filter(report => report.id === S.sel) : list;
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
