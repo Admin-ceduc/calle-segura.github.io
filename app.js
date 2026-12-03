@@ -1,5 +1,5 @@
 (() => {
-const API = (window.CALLE_SEGURA_API_URL || (location.protocol === 'file:' ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
+if (location.protocol === 'http:' && ['proyectocallesegura.cl', 'www.proyectocallesegura.cl'].includes(location.hostname)) { location.replace(`https://${location.host}${location.pathname}${location.search}${location.hash}`); return; } const API = (window.CALLE_SEGURA_API_URL || (location.protocol === 'file:' ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
 const API_UNCONFIGURED = location.hostname.endsWith('.github.io') && !API;
 const BASE_PATH = window.CALLE_SEGURA_BASE_PATH || '/';
 const loadUser = () => {
