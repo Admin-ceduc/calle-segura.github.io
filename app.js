@@ -459,7 +459,7 @@ function muniMonthKey(value) {
   const sinAsignar = abiertos.filter(r => !r.assigned_to).length;
   const pendientes = prioritySort(abiertos).slice(0, 4);
   return `<div class='banner'><div><h1>Panel <em>municipal</em></h1><p>${S.reports.filter(r => r.status === 'Nuevo').length} reportes nuevos esperan revisión.</p><p class='banner-alert'>${urgentes} urgentes · ${sinAsignar} sin responsable</p></div><a class='btn pr' href='#/muni/reportes'>Gestionar reportes</a></div>
-    ${stats(S.publicReports)}<h2>Reportes públicos</h2><div class="grid2">${S.publicReports.map(reportCard).join('') || '<p class="hint">Aún no hay reportes públicos para mostrar.</p>'}</div>
+    ${stats(S.reports)}
     <div class='grid2 muni-summary-grid'><div class='box'><h3>Reportes por estado</h3><div class='bars'>${STATUSES.map(s => `<div><b>${c(s)}</b><i style='height:${c(s) / max * 100}%'></i>${s}</div>`).join('')}</div></div>
     <section class='box muni-queue'><div class='muni-queue-head'><div><h3>Atención prioritaria</h3><p class='hint'>${abiertos.length} abiertos · ${sinAsignar} sin responsable</p></div><a href='#/muni/reportes'>Ver todos</a></div>
       ${pendientes.map(municipalQueueCard).join('') || '<p class=hint>Todo al día</p>'}</section></div>
@@ -696,7 +696,7 @@ async function render(skipData = false) {
       if (error.status === 401 || error.status === 403) {
         shouldRefreshView = true;
         S.user = null;
-        S.reports = [];
+        S.reports = []; S.myReports = [];
         S.users = [];
         S.notifications = [];
         S.filter = 'all';
@@ -706,14 +706,14 @@ async function render(skipData = false) {
         toast(error.message);
       }
     })];
-        if (route === 'mis-reportes') {
+    if (route === 'mis-reportes') {
       requests.push(api('/api/my-reports').then(reports => {
         if (generation === renderGeneration && routeFromLocation() === route) S.myReports = reports;
       }).catch(error => {
         if (generation === renderGeneration && routeFromLocation() === route && error.status !== 401 && error.status !== 403) toast(error.message);
       }));
     }
-if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
+    if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
       requests.push(api('/api/users?email=' + encodeURIComponent(S.user.email)).then(users => {
         if (generation === renderGeneration && routeFromLocation() === route) S.users = users;
       }).catch(error => {
