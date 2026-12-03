@@ -168,7 +168,7 @@ function initMaps() {
     if (el._leaflet_id) return;
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
-    const municipalMap = location.hash.startsWith('#/muni');     const reports = kind === 'mine' ? S.myReports : municipalMap ? S.reports : S.publicReports;     const publicMap = !municipalMap && kind !== 'mine' && kind !== 'picker';     const reportSet = publicMap ? reports.filter(report => report.type === 'pr') : reports;
+    const reports = kind === 'mine' ? S.myReports : location.hash.startsWith('#/muni') ? S.reports : S.publicReports.filter(report => report.type === 'pr');
     const list = kind === 'picker' ? [] : kind === 'filtered' ? reports.filter(r => S.filter === 'all' || r.type === S.filter) : reports;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
