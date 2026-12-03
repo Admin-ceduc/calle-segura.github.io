@@ -240,14 +240,14 @@ function stats(list) {
 }
 function vInicio() {
   const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar huella</button>' : '';
-  const welcomePanel = `<div class="herocard">${mapHTML('all')}<p class="hint">El mapa público muestra emergencias no sensibles con ubicación aproximada. Los problemas solo aparecen para quien los reportó y el personal municipal.</p></div>`;
+  const personalSummary = S.user && !isStaff() ? `<section class="box"><h2>Resumen de tus reportes</h2><p class="hint">Este conteo es solo de tus reportes.</p>${stats(S.myReports)}<a class="btn ghost" href="#/mis-reportes">Ver mis reportes y mapa</a></section>` : ""; const welcomePanel = `<div class="herocard">${mapHTML('all')}<p class="hint">El mapa público muestra emergencias no sensibles con ubicación aproximada. Los problemas solo aparecen para quien los reportó y el personal municipal.</p></div>`;
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
     <div class="sos"><b>¿Necesitas ayuda?</b> Envía tu reporte por Calle Segura para que el municipio lo gestione en su sistema.</div></div>
     ${welcomePanel}</section>
     ${stats(S.publicReports)}<h2>Reportes públicos</h2><div class="grid2">${S.publicReports.map(reportCard).join('') || '<p class="hint">Aún no hay reportes públicos para mostrar.</p>'}</div>
-    <h2>Así funciona</h2><div class="steps">
+    ${personalSummary}<h2>Así funciona</h2><div class="steps">
     <div class="box"><div class="n">1</div><h3>Marca el lugar</h3><p>Toca el mapa donde ocurre lo que quieres reportar.</p></div>
     <div class="box"><div class="n">2</div><h3>Cuéntanos qué pasa</h3><p>Elige si es emergencia o problema y describe brevemente.</p></div>
     <div class="box"><div class="n">3</div><h3>Sigue el estado</h3><p>Nuevo, visto, en curso o resuelto: lo ves en el mapa.</p></div></div>`;
@@ -706,11 +706,11 @@ async function render(skipData = false) {
         toast(error.message);
       }
     })];
-    if (route === 'mis-reportes') {
+    if (route === 'mis-reportes' || (route === '' && S.user && !isStaff())) {
       requests.push(api('/api/my-reports').then(reports => {
         if (generation === renderGeneration && routeFromLocation() === route) S.myReports = reports;
       }).catch(error => {
-        if (generation === renderGeneration && routeFromLocation() === route && error.status !== 401 && error.status !== 403) toast(error.message);
+        if (generation === renderGeneration && routeFromLocation() === route) { if (error.status === 401 || error.status === 403) { shouldRefreshView = true; S.user = null; S.myReports = []; localStorage.removeItem('cs_user'); } else toast(error.message); }
       }));
     }
     if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
