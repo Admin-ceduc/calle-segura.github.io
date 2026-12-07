@@ -1,5 +1,5 @@
 (() => {
-if (location.protocol === 'http:' && ['proyectocallesegura.cl', 'www.proyectocallesegura.cl'].includes(location.hostname)) { location.replace(`https://${location.host}${location.pathname}${location.search}${location.hash}`); return; } const API = (window.CALLE_SEGURA_API_URL || (location.protocol === 'file:' ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
+const API = (window.CALLE_SEGURA_API_URL || (location.protocol === 'file:' ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
 const API_UNCONFIGURED = location.hostname.endsWith('.github.io') && !API;
 const BASE_PATH = window.CALLE_SEGURA_BASE_PATH || '/';
 const loadUser = () => {
@@ -22,19 +22,20 @@ const LEBU_CENTER = [-37.6163, -73.6511];
 const B = { minLat: -37.66, maxLat: -37.57, minLon: -73.70, maxLon: -73.60 };
 const LEBU_BOUNDS = [[B.minLat, B.minLon], [B.maxLat, B.maxLon]];
 const S = {
-  user: loadUser(), reports: [], publicReports: [], myReports: [], users: [], notifications: [],
+  user: loadUser(), reports: [], users: [], notifications: [],
   filter: 'all', muniSearch: '', muniStatus: 'all', muniType: 'all',
   muniPriority: 'all', muniAssignee: 'all',
-  sel: null, type: 'em', pick: null, photo: null, form: {}
+  sel: null, type: 'em', pick: null, photo: null, form: {}, tracking: null
 };
 const $ = s => document.querySelector(s);
+let pendingVerificationEmail = '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isStaff = () => S.user && ['staff', 'admin'].includes(S.user.role);
 
-async function api(path, opts, includeAuth = true) {
+async function api(path, opts) {
   if (API_UNCONFIGURED) throw new Error('El backend de Calle Segura todavía no está conectado.');
   const headers = {};
-  if (includeAuth && S.user?.token) headers.Authorization = `Bearer ${S.user.token}`;
+  if (S.user?.token) headers.Authorization = `Bearer ${S.user.token}`;
   const fetchOptions = opts ? { ...opts, headers } : { headers };
   if (opts?.body instanceof FormData) {
     fetchOptions.body = opts.body;
@@ -61,6 +62,7 @@ async function api(path, opts, includeAuth = true) {
   if (!r.ok) {
     const error = new Error(d.error || 'Error de servidor');
     error.status = r.status;
+    error.payload = d;
     throw error;
   }
   return d;
@@ -168,12 +170,11 @@ function initMaps() {
     if (el._leaflet_id) return;
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
-    const reports = kind === 'mine' ? S.myReports : location.hash.startsWith('#/muni') ? S.reports : S.publicReports.filter(report => report.type === 'pr');
-    const list = kind === 'picker' ? [] : kind === 'filtered' ? reports.filter(r => S.filter === 'all' || r.type === S.filter) : reports;
+    const list = kind === 'filtered' ? S.reports.filter(r => S.filter === 'all' || r.type === S.filter) : S.reports;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
     const center = point ? [point.lat, point.lon] : selectedReport ? [selectedReport.latitude, selectedReport.longitude] : LEBU_CENTER;
-    const map = L.map(el, { zoomControl: true, scrollWheelZoom: false, dragging: pick || !L.Browser.touch, maxBounds: LEBU_BOUNDS, maxBoundsViscosity: 1 }).setView(center, point ? 16 : selectedReport ? 17 : 14);
+    const map = L.map(el, { zoomControl: true, maxBounds: LEBU_BOUNDS, maxBoundsViscosity: 1 }).setView(center, point ? 16 : selectedReport ? 17 : 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -184,9 +185,7 @@ function initMaps() {
       markerBounds.push(position);
       const marker = L.marker(position, { icon: markerIcon(r.type), title: r.category }).addTo(map);
       const service = r.type === 'em' && r.emergency_service ? `<br><small>Servicio: ${esc(r.emergency_service)}</small>` : '';
-      const description = r.description ? `<br>${esc(r.description)}` : '';
-      const address = r.address ? `<br><small>${esc(r.address)}</small>` : '';
-      marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}${description}${address}<br><small>${esc(r.status)}</small>`);
+      marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br>${esc(r.description || 'Sin descripción')}<br><small>${esc(r.address || 'Sin dirección')}</small>`);
       if (!pick) marker.on('click', () => { S.sel = r.id; render(); });
       if (!pick && S.sel === r.id) marker.openPopup();
     });
@@ -218,14 +217,14 @@ function shell(route, body) {
   const on = r => route === r ? 'on' : '';
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
-    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a>${S.user && !isStaff() ? `<a class="${on('mis-reportes')}" href="#/mis-reportes">Mis reportes</a>` : ''}</nav>${who}</div></header>
+    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${who}</div></header>
     <main class="view">${body}</main>`;
 }
 function muniShell(route, body) {
   const on = r => route === r ? 'on' : '';
   const nuevos = S.reports.filter(r => r.status === 'Nuevo').length;
   return `<div class="muni"><nav class="rail" aria-label="Navegación municipal">
-    <a class="lg" href="#/muni"><img src="logo-calle-segura.png" alt=""><span>Calle Segura</span></a><div class='rail-account'><span class='rail-avatar'>${esc((S.user?.full_name || S.user?.email || 'M').slice(0, 1).toUpperCase())}</span><div><strong>${esc(S.user?.full_name || 'Cuenta municipal')}</strong><small>${esc(S.user?.email || '')}</small><small>${S.user?.role === 'admin' ? 'Administrador municipal' : 'Funcionario municipal'}</small></div></div>
+    <a class="lg" href="#/muni"><img src="logo-calle-segura.png" alt=""><span>Calle Segura</span></a>
     <a class="${on('muni')}" href="#/muni" title="Resumen">${ico('grid')}<span>Resumen</span></a>
     <a class="${on('muni/reportes')}" href="#/muni/reportes" title="Reportes">${ico('list')}<span>Reportes</span>${nuevos ? `<span class="badge">${nuevos}</span>` : ''}</a>
     <a class="${on('muni/usuarios')}" href="#/muni/usuarios" title="Usuarios">${ico('users')}<span>Usuarios</span></a>
@@ -240,73 +239,48 @@ function stats(list) {
 }
 function vInicio() {
   const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar huella</button>' : '';
-  const personalSummary = S.user && !isStaff() ? `<section class="box"><h2>Resumen de tus reportes</h2><p class="hint">Este conteo es solo de tus reportes.</p>${stats(S.myReports)}<a class="btn ghost" href="#/mis-reportes">Ver mis reportes y mapa</a></section>` : ""; const welcomePanel = `<div class="herocard">${mapHTML('all')}<p class="hint">El mapa público muestra solo problemas con ubicación aproximada. Los detalles privados permanecen ocultos.</p></div>`;
+  const welcomePanel = S.user
+    ? `<div class="herocard">${mapHTML('all')}</div>`
+    : `<div class="hero-access box"><div class="access-icon">⌖</div><h3>Ingresa para continuar</h3><p>Para ver el mapa y reportar una situación necesitas iniciar sesión.</p><a class="btn pr full" href="#/ingresar">Ingresar ahora</a><small>Acceso con correo y contraseña</small></div>`;
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
-    <div class="sos"><b>¿Necesitas ayuda?</b> Envía tu reporte por Calle Segura para que el municipio lo gestione en su sistema.</div></div>
+    <div class="sos"><b>¿Emergencia en curso?</b> Llama primero al 133 (Carabineros), 132 (Bomberos) o 131 (Ambulancia).</div></div>
     ${welcomePanel}</section>
-    ${stats(S.publicReports)}<h2>Reportes públicos</h2><div class="grid2">${S.publicReports.map(reportCard).join('') || '<p class="hint">Aún no hay reportes públicos para mostrar.</p>'}</div>
-    ${personalSummary}<h2>Así funciona</h2><div class="steps">
+    ${stats(S.reports)}
+    <h2>Así funciona</h2><div class="steps">
     <div class="box"><div class="n">1</div><h3>Marca el lugar</h3><p>Toca el mapa donde ocurre lo que quieres reportar.</p></div>
     <div class="box"><div class="n">2</div><h3>Cuéntanos qué pasa</h3><p>Elige si es emergencia o problema y describe brevemente.</p></div>
     <div class="box"><div class="n">3</div><h3>Sigue el estado</h3><p>Nuevo, visto, en curso o resuelto: lo ves en el mapa.</p></div></div>`;
 }
-function vMunicipios() {
-  return `<section class='municipal-subscription'>
-    <div class='municipal-subscription-copy'>
-      <p class='subscription-kicker'>SERVICIO PARA MUNICIPIOS</p>
-      <h1>Una suscripción para coordinar la atención local.</h1>
-      <p class='lead'>Calle Segura ayuda a los municipios a centralizar reportes vecinales, coordinar equipos y dar seguimiento a cada caso desde un solo panel.</p>
-      <div class='municipal-notice'>Suscripción institucional con cotización personalizada.</div>
-    </div>
-    <article class='box municipal-plan'>
-      <p class='subscription-kicker'>PLAN MUNICIPAL</p>
-      <h2>Herramientas para el equipo municipal</h2>
-      <ul class='subscription-features'>
-        <li>Panel para revisar, priorizar y asignar reportes.</li>
-        <li>Mapa y seguimiento del estado de cada caso.</li>
-        <li>Gestión de funcionarios y notificaciones.</li>
-      </ul>
-      <p class='subscription-price'>Precio y alcance a cotizar</p>
-      <button class='btn pr subscription-cta' type='button' disabled>Solicitar cotización</button>
-      <p class='hint subscription-note'>El canal de contacto está en preparación. No se realizan cobros en línea.</p>
-    </article>
-  </section>`;
-}
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
   const photo = r.has_photo && r.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${r.id}">📷 Ver foto</button>` : '';
-  const description = r.description ? `<p>${esc(r.description)}</p>` : '';
-  const address = r.address ? `<small>${esc(r.address)}</small>` : '';
-  const publicHint = r.public_view ? '<small class="hint">Ubicación aproximada; detalles privados ocultos.</small>' : '';
-  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}${description}${address}${publicHint}${photo}</div>`;
-}
-function vMisReportes() {
-  if (!S.user) return `<div class="auth box"><h2>Mis reportes</h2><p class="hint">Ingresa para consultar los reportes que has enviado.</p><a class="btn full" href="#/ingresar">Ingresar</a></div>`;
-  const list = S.myReports || [];
-  const shown = S.sel && list.some(report => report.id === S.sel) ? list.filter(report => report.id === S.sel) : list;
-  return `<h2>Mis <em>reportes</em></h2><p class="hint">Solo tú puedes ver los detalles y la ubicación exacta de tus reportes.</p><div class="two"><div class="box">${mapHTML('mine')}<p class="hint">Toca un pin para ver tu reporte${S.sel ? ' · <a href="#/mis-reportes" data-clear>quitar selección</a>' : ''}.</p></div><div>${shown.map(reportCard).join('') || '<p class="hint">Todavía no has enviado reportes.</p>'}</div></div>`;
+  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${photo}</div>`;
 }
 function vMapa() {
-
-  const list = S.publicReports.filter(report => report.type === 'pr');
-  const filters = [['pr', 'Problemas']];
-  const seg = filters.map(([k, l]) => `<button class="${(S.filter === 'all' ? k === 'pr' : S.filter === k) ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
-  const shown = S.sel && list.some(report => report.id === S.sel) ? list.filter(report => report.id === S.sel) : list;
+  if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Inicia sesión para ver el mapa y gestionar tus reportes.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
+  let confirmation = null;
+  try { confirmation = JSON.parse(localStorage.getItem('cs_last_report') || 'null'); } catch { localStorage.removeItem('cs_last_report'); }
+  const confirmationBanner = confirmation?.id
+    ? `<aside class="report-confirmation" role="status"><div><b>Reporte recibido</b><span>Tu folio es <strong>#${esc(confirmation.id)}</strong>. Puedes revisar su ubicación y estado en el mapa.</span></div><button class="btn ghost sm" type="button" data-dismiss-report-confirmation aria-label="Cerrar confirmación">Cerrar</button></aside>`
+    : '';
+  const list = S.reports.filter(r => S.filter === 'all' || r.type === S.filter);
+  const seg = [['all', 'Todos'], ['em', 'Emergencias'], ['pr', 'Problemas']].map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
+  const shown = S.sel ? list.filter(r => r.id === S.sel) : list;
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
-  return `<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtro">${seg}</div>
+  return `${confirmationBanner}<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtro">${seg}</div>
     <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el detalle${S.sel ? ' · <a href="#/mapa" data-clear>quitar selección</a>' : ''}.</p>${reportAction}</div>
-    <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}</div></div>`;
+    <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
 }
 function vReportar() {
-  if (!S.user) return `<div class="auth box"><h2>Reporta en Calle Segura</h2><p class="hint">Inicia sesión o crea una cuenta para que el municipio reciba y gestione tu reporte.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a><a class="btn ghost full" style="margin-top:10px" href="#/registrar">Crear una cuenta</a></div>`;
+  if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Necesitas una cuenta para que podamos hacer seguimiento.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
   const f = S.form;
   const categories = S.type === 'em' ? (CATS.em[f.service || 'Carabineros'] || CATS.em.Carabineros) : CATS.pr;
   return `<h2 id="report-title">Nuevo <em>reporte</em></h2>
-    <aside class="municipal-notice" aria-label="Sistema municipal de atención">Los reportes se envían al sistema municipal para su gestión y seguimiento.</aside>
+    <aside class="report-emergency" aria-label="Teléfonos de emergencia"><b>¿Emergencia inmediata?</b><span>Llama primero:</span><a href="tel:133">133 Carabineros</a><a href="tel:132">132 Bomberos</a><a href="tel:131">131 Ambulancia</a></aside>
     <div class="report-progress" id="report-progress" aria-live="polite"><div class="report-progress-copy"><span id="report-step-current">1 de 3</span><b id="report-step-label">Tipo y categoría</b></div><div class="report-progress-track"><span id="report-progress-fill"></span></div></div>
     <div class="two report-layout" id="report-layout" data-report-step="1"><form class="box report-form" id="rform" novalidate>
     <section class="report-step" data-step="1" aria-label="Tipo y categoría">
@@ -319,7 +293,7 @@ function vReportar() {
     <section class="report-step" data-step="2" aria-label="Detalles del reporte">
     <label for="desc">Descripción (opcional)</label><textarea id="desc" placeholder="Agrega detalles si los tienes">${esc(f.desc || '')}</textarea>
     <label for="addr">Dirección o referencia</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
-
+    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> Si es un robo o asalto, compartir mi ubicación en vivo mientras la página esté abierta.</label>
     <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Disponible para Bomberos o reportes de Problema. Puedes tomarla ahora o elegirla desde tu galería. Máximo 5 MB; JPG, PNG o WebP.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
@@ -371,7 +345,7 @@ function setCategoryOptions(selected = '') {
   select.innerHTML = categories.map(category => `<option ${category === chosen ? 'selected' : ''}>${category}</option>`).join('');
 }
 function saveReportForm() {
-  S.form = { desc: $('#desc')?.value || '', addr: $('#addr')?.value || '', customCat: $('#customcat')?.value || '', service: $('#service')?.value || '', category: $('#cat')?.value || '' };
+  S.form = { desc: $('#desc')?.value || '', addr: $('#addr')?.value || '', customCat: $('#customcat')?.value || '', service: $('#service')?.value || '', category: $('#cat')?.value || '', track: $('#track-location')?.checked || false };
 }
 function setReportStep(step) {
   const layout = $('#report-layout');
@@ -413,6 +387,38 @@ function useGps() {
     toast(message);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
+function stopLiveTracking(showMessage = true) {
+  if (S.tracking?.watchId != null) navigator.geolocation.clearWatch(S.tracking.watchId);
+  S.tracking = null;
+  if (showMessage) toast('Seguimiento de ubicación detenido');
+}
+function startLiveTracking(reportId) {
+  if (!navigator.geolocation) { toast('Este navegador no permite seguimiento GPS'); return; }
+  if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+    toast('El seguimiento requiere abrir el sitio mediante HTTPS');
+    return;
+  }
+  stopLiveTracking(false);
+  S.tracking = { reportId, watchId: null, lastSentAt: 0, announced: false };
+  const sendPosition = async position => {
+    const tracking = S.tracking;
+    if (!tracking || tracking.reportId !== reportId) return;
+    const now = Date.now();
+    if (now - tracking.lastSentAt < 15000) return;
+    tracking.lastSentAt = now;
+    try {
+      await api(`/api/reports/${reportId}/location`, { method: 'POST', body: { latitude: position.coords.latitude, longitude: position.coords.longitude } });
+      if (!tracking.announced) { tracking.announced = true; toast('Seguimiento activo: compartiendo ubicación cada 15 segundos'); }
+    } catch (error) {
+      stopLiveTracking(false);
+      toast(error.message);
+    }
+  };
+  S.tracking.watchId = navigator.geolocation.watchPosition(sendPosition, () => {
+    stopLiveTracking(false);
+    toast('No se pudo continuar el seguimiento de ubicación');
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+}
 function vLogin() {
   return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2><p class="hint">Accede con tu correo y contraseña.</p>
     <label for="em">Correo</label><input id="em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
@@ -441,52 +447,34 @@ function vRegister() {
     <button class="btn full" style="margin-top:18px" type="submit">Crear cuenta</button>
     <p class="hint" style="margin-top:12px">¿Ya tienes cuenta? <a href="#/ingresar">Ingresar</a></p></form>`;
 }
+function vVerifyEmail() {
+  return `<form class="auth box" id="verify-email-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Verificación de cuenta</span></div><h2>Confirma tu <em>correo</em></h2><p class="hint">Ingresa el código de seis dígitos enviado a tu correo para activar la cuenta.</p>
+    <label for="verify-em">Correo</label><input id="verify-em" type="email" autocomplete="email" value="${esc(pendingVerificationEmail)}" required>
+    <label for="verify-code">Código de verificación</label><input id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+    <button class="btn full" style="margin-top:18px" type="submit" name="action" value="verify">Confirmar correo</button>
+    <button class="btn full ghost" type="submit" name="action" value="resend" formnovalidate>Reenviar código</button>
+    <p class="hint" style="margin-top:12px"><a href="#/ingresar">Volver a ingresar</a></p></form>`;
+}
 
 /* ---------- portal municipal ---------- */
-function muniMonthKey(value) {
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).format(date);
-}
-  function currentMuniMonth() { return muniMonthKey(new Date()); }
-  function reportsForMuniMonth(month) { return S.reports.filter(report => muniMonthKey(report.created_at) === month); }
-
-  
-  function mResumen() {
+function mResumen() {
   const c = s => S.reports.filter(r => r.status === s).length, max = Math.max(1, ...STATUSES.map(c));
   const abiertos = S.reports.filter(r => r.status !== 'Resuelto');
   const urgentes = abiertos.filter(r => r.priority === 'Urgente').length;
   const sinAsignar = abiertos.filter(r => !r.assigned_to).length;
-  const pendientes = prioritySort(abiertos).slice(0, 4);
-  return `<div class='banner'><div><h1>Panel <em>municipal</em></h1><p>${S.reports.filter(r => r.status === 'Nuevo').length} reportes nuevos esperan revisión.</p><p class='banner-alert'>${urgentes} urgentes · ${sinAsignar} sin responsable</p></div><a class='btn pr' href='#/muni/reportes'>Gestionar reportes</a></div>
+  const nuevos = prioritySort(abiertos).slice(0, 4);
+  return `<div class="banner"><div><h1>Panel <em>municipal</em></h1><p>${S.reports.filter(r => r.status === 'Nuevo').length} reportes nuevos esperan revisión.</p><p class="banner-alert">${urgentes} urgentes · ${sinAsignar} sin responsable</p></div><a class="btn pr" href="#/muni/reportes">Gestionar reportes</a></div>
     ${stats(S.reports)}
-    <div class='grid2 muni-summary-grid'><div class='box'><h3>Reportes por estado</h3><div class='bars'>${STATUSES.map(s => `<div><b>${c(s)}</b><i style='height:${c(s) / max * 100}%'></i>${s}</div>`).join('')}</div></div>
-    <section class='box muni-queue'><div class='muni-queue-head'><div><h3>Atención prioritaria</h3><p class='hint'>${abiertos.length} abiertos · ${sinAsignar} sin responsable</p></div><a href='#/muni/reportes'>Ver todos</a></div>
-      ${pendientes.map(municipalQueueCard).join('') || '<p class=hint>Todo al día</p>'}</section></div>
-    <section class='box muni-monthly-report'><div><p class='subscription-kicker'>INFORME MENSUAL</p><h2>Descarga de gestión</h2><p class='hint'>Elige el mes para descargar un resumen y el detalle de reportes.</p></div><div class='muni-monthly-controls'><label>Mes<input id='muni-report-month' type='month' value='${currentMuniMonth()}' max='${currentMuniMonth()}'></label><button class='btn pr' type='button' data-export-monthly-report>Descargar CSV</button></div></section><div class='box' style='margin-top:16px'><h3>Mapa</h3>${mapHTML('all')}</div>`;
-}
-function municipalQueueCard(report) {
-  const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
-  const assignee = report.assigned_to ? String(report.assigned_to) : '';
-  const priority = report.priority || 'Normal';
-  const summary = report.description || report.address || 'Sin detalles adicionales';
-  return `<article class='card muni-queue-card'>
-    <div class='top'><div class='tags'><span class='tag ${report.type === 'em' ? 't-em' : 't-pr'}'>${report.type === 'em' ? 'Emergencia' : 'Problema'}</span><span class='tag p-${esc(priority.toLowerCase())}'>${esc(priority)}</span><span class='tag s-${report.status.replace(' ', '-')}'>${esc(report.status)}</span></div><small>${ago(report.created_at)}</small></div>
-    <h3>${esc(report.category)}</h3>${report.type === 'em' && report.emergency_service ? `<small>Servicio: ${esc(report.emergency_service)}</small>` : ''}
-    <p class='muni-queue-summary'>${esc(summary)}</p>
-    <div class='muni-queue-controls'>
-      <label>Responsable<select data-assignment='${report.id}' aria-label='Responsable del reporte ${report.id}'><option value=''>Sin asignar</option>${staff.map(user => `<option value='${user.id}' ${String(user.id) === assignee ? 'selected' : ''}>${esc(user.full_name || user.email)}</option>`).join('')}</select></label>
-      <label>Estado<select data-status='${report.id}' aria-label='Estado del reporte ${report.id}'>${STATUSES.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
-    </div>
-    ${report.status === 'Nuevo' ? `<button class='btn ghost sm' type='button' data-mark-seen='${report.id}'>Marcar visto</button>` : ''}
-  </article>`;
+    <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
+    <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día</p>'}</div></div>
+    <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>`;
 }
 function prioritySort(reports) {
   const priorityOrder = { Urgente: 0, Alta: 1, Normal: 2 };
   return [...reports].sort((a, b) =>
     (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2)
     || (a.type === 'em' ? 0 : 1) - (b.type === 'em' ? 0 : 1)
-    || String(a.created_at).localeCompare(String(b.created_at))
+    || String(b.created_at).localeCompare(String(a.created_at))
   );
 }
 function muniFilteredReports() {
@@ -572,44 +560,6 @@ function exportMuniReports() {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function exportMuniMonthlyReport() {
-  const month = $('#muni-report-month')?.value || currentMuniMonth();
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > currentMuniMonth()) { toast('Selecciona un mes válido.'); return; }
-  const reports = reportsForMuniMonth(month);
-  const columns = [
-    ['Folio', report => report.id],
-    ['Tipo', report => report.type === 'em' ? 'Emergencia' : 'Problema'],
-    ['Categoría', report => report.category],
-    ['Servicio', report => report.emergency_service],
-    ['Descripción', report => report.description],
-    ['Dirección', report => report.address],
-    ['Estado', report => report.status],
-    ['Prioridad', report => report.priority || 'Normal'],
-    ['Responsable', report => report.assigned_name],
-    ['Creado', report => report.created_at],
-    ['Actualizado', report => report.updated_at]
-  ];
-  const summary = [
-    ['Período', month],
-    ['Total de reportes', reports.length],
-    ['Emergencias', reports.filter(report => report.type === 'em').length],
-    ['Problemas', reports.filter(report => report.type === 'pr').length],
-    ...STATUSES.map(status => [status, reports.filter(report => report.status === status).length]),
-    ['Sin responsable', reports.filter(report => !report.assigned_to).length]
-  ];
-  const rows = [csvCell('Informe mensual Calle Segura'), ...summary.map(([label, value]) => csvCell(label) + ',' + csvCell(value)), '', columns.map(([label]) => csvCell(label)).join(','), ...reports.map(report => columns.map(([, value]) => csvCell(value(report))).join(','))];
-  const blob = new Blob(['\ufeff' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'calle-segura-informe-mensual-' + month + '.csv';
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function updateMuniReportRows() {
   const body = document.querySelector('.muni-table tbody');
   if (!body) return;
@@ -666,15 +616,15 @@ async function render(skipData = false) {
   }
   if (route === 'salir') {
     try { await api('/api/logout', { method: 'POST' }); } catch {}
-    S.user = null; S.reports = []; S.myReports = []; S.users = []; S.notifications = []; S.filter = 'all'; S.sel = null; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
+    S.user = null; S.reports = []; S.users = []; S.notifications = []; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
   }
-  if (!S.user) { S.reports = S.reports.filter(report => report.public_view); S.filter = 'all'; S.sel = null; }
+  if (!S.user) S.reports = [];
   const app = $('#app');
-  if (route === 'muni' || route.startsWith('muni/')) {
+  if (route.startsWith('muni')) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, 'mis-reportes': vMisReportes, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister, 'verificar-correo': vVerifyEmail }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
@@ -682,38 +632,24 @@ async function render(skipData = false) {
   document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => button.remove());
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
-  if (!skipData && (S.user || route === '' || route === 'mapa')) {
-    let shouldRefreshView = route === '' || route === 'mapa' || route === 'mis-reportes' || route === 'perfil' || route.startsWith('muni');
-    const publicRoute = route === '' || route === 'mapa';
-    const reportRequest = publicRoute ? api('/api/reports', undefined, false) : api('/api/reports');
-    const requests = [reportRequest.then(reports => {
-      if (generation === renderGeneration && routeFromLocation() === route) {
-        if (publicRoute) S.publicReports = reports;
-        else S.reports = reports;
-      }
+  if (S.user && !skipData) {
+    let shouldRefreshView = route === '' || route === 'mapa' || route === 'perfil' || route.startsWith('muni');
+    const requests = [api('/api/reports').then(reports => {
+      if (generation === renderGeneration && routeFromLocation() === route) S.reports = reports;
     }).catch(error => {
       if (generation !== renderGeneration || routeFromLocation() !== route) return;
       if (error.status === 401 || error.status === 403) {
         shouldRefreshView = true;
         S.user = null;
-        S.reports = []; S.myReports = [];
+        S.reports = [];
         S.users = [];
         S.notifications = [];
-        S.filter = 'all';
-        S.sel = null;
         localStorage.removeItem('cs_user');
       } else {
         toast(error.message);
       }
     })];
-    if (route === 'mis-reportes' || (route === '' && S.user && !isStaff())) {
-      requests.push(api('/api/my-reports').then(reports => {
-        if (generation === renderGeneration && routeFromLocation() === route) S.myReports = reports;
-      }).catch(error => {
-        if (generation === renderGeneration && routeFromLocation() === route) { if (error.status === 401 || error.status === 403) { shouldRefreshView = true; S.user = null; S.myReports = []; localStorage.removeItem('cs_user'); } else toast(error.message); }
-      }));
-    }
-    if (route === 'muni' || route === 'muni/usuarios' || route === 'muni/reportes') {
+    if (route === 'muni/usuarios' || route === 'muni/reportes') {
       requests.push(api('/api/users?email=' + encodeURIComponent(S.user.email)).then(users => {
         if (generation === renderGeneration && routeFromLocation() === route) S.users = users;
       }).catch(error => {
@@ -756,7 +692,12 @@ document.addEventListener('click', async e => {
     openReportMap(reportRow.dataset.reportMap);
     return;
   }
-  if (t.closest('[data-export-reports]')) { exportMuniReports(); return; } if (t.closest('[data-export-monthly-report]')) { exportMuniMonthlyReport(); return; }
+  if (t.closest('[data-export-reports]')) { exportMuniReports(); return; }
+  if (t.closest('[data-dismiss-report-confirmation]')) {
+    localStorage.removeItem('cs_last_report');
+    t.closest('.report-confirmation')?.remove();
+    return;
+  }
   const pin = t.closest('[data-pin]');
   if (pin) { S.sel = +pin.dataset.pin; render(); return; }
   if (t.closest('[data-clear]')) { S.sel = null; }
@@ -776,18 +717,6 @@ document.addEventListener('click', async e => {
   if (photoButton) { await showReportPhoto(photoButton); return; }
   const historyButton = t.closest('[data-history]');
   if (historyButton) { await showReportHistory(historyButton.dataset.history); return; }
-  const markSeenButton = t.closest('[data-mark-seen]');
-  if (markSeenButton) {
-    try {
-      await api(`/api/reports/${markSeenButton.dataset.markSeen}/status`, {
-        method: 'POST',
-        body: { email: S.user.email, status: 'Visto' }
-      });
-      toast('Reporte marcado como visto');
-      render();
-    } catch (error) { toast(error.message); }
-    return;
-  }
   const readButton = t.closest('[data-read-notification]');
   if (readButton) {
     try {
@@ -819,7 +748,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#open-picker')) { setPickerExpanded(true); return; }
   if (t.closest('#close-picker')) { setPickerExpanded(false); return; }
   if (t.closest('[data-remove-photo]')) { clearReportPhoto(); return; }
-
+  if (t.closest('[data-stop-tracking]')) { stopLiveTracking(); render(); return; }
   if (t.closest('#usegps')) { useGps(); return; }
   const bl = t.closest('[data-block]');
   if (bl) {
@@ -883,18 +812,48 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'lform') {
     try {
-      S.myReports = []; S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
+      S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
       toast('Bienvenida/o, ' + (S.user.full_name || S.user.email));
       go(isStaff() ? '/muni' : '/', true);
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      if (err.payload?.verification_required) {
+        pendingVerificationEmail = err.payload.email || $('#em').value;
+        go('/verificar-correo', true);
+      }
+      toast(err.message);
+    }
   }
   if (e.target.id === 'regform') {
     try {
-      S.myReports = []; S.user = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, password: $('#reg-pw').value } });
+      const result = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, password: $('#reg-pw').value } });
+      pendingVerificationEmail = result.email || $('#reg-em').value;
+      go('/verificar-correo', true);
+      toast('Te enviamos un código para confirmar tu correo.');
+    } catch (err) {
+      if (err.payload?.verification_required) {
+        pendingVerificationEmail = err.payload.email || $('#reg-em').value;
+        go('/verificar-correo', true);
+      }
+      toast(err.message);
+    }
+  }
+  if (e.target.id === 'verify-email-form') {
+    const email = $('#verify-em').value.trim();
+    pendingVerificationEmail = email;
+    if (e.submitter?.value === 'resend') {
+      try {
+        const result = await api('/api/resend-verification', { method: 'POST', body: { email } });
+        toast(result.message);
+      } catch (err) { toast(err.message); }
+      return;
+    }
+    try {
+      S.user = await api('/api/verify-email', { method: 'POST', body: { email, code: $('#verify-code').value.trim() } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
-      toast('Cuenta creada correctamente');
-      go('/', true);
+      pendingVerificationEmail = '';
+      toast('Correo confirmado. Bienvenida/o, ' + (S.user.full_name || S.user.email));
+      go(isStaff() ? '/muni' : '/', true);
     } catch (err) { toast(err.message); }
   }
   if (e.target.id === 'rform') {
@@ -910,8 +869,9 @@ document.addEventListener('submit', async e => {
         Object.entries(report).forEach(([key, value]) => body.append(key, String(value)));
         body.append('photo', S.photo, S.photo.name);
       }
-      await api('/api/reports', { method: 'POST', body });
-
+      const created = await api('/api/reports', { method: 'POST', body });
+      if (S.type === 'em' && category === 'Robo o asalto' && $('#track-location').checked) startLiveTracking(created.id);
+      localStorage.setItem('cs_last_report', JSON.stringify({ id: created.id, createdAt: Date.now() }));
       S.pick = null; S.form = {}; clearReportPhoto(); toast('Reporte enviado. ¡Gracias!'); go('/mapa');
     } catch (err) { toast(err.message); }
   }
