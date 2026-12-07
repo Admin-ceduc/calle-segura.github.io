@@ -245,7 +245,7 @@ function vInicio() {
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
-    <div class="sos"><b>¿Emergencia en curso?</b> Llama primero al 133 (Carabineros), 132 (Bomberos) o 131 (Ambulancia).</div></div>
+    </div>
     ${welcomePanel}</section>
     ${stats(S.reports)}
     <h2>Así funciona</h2><div class="steps">
@@ -280,7 +280,6 @@ function vReportar() {
   const f = S.form;
   const categories = S.type === 'em' ? (CATS.em[f.service || 'Carabineros'] || CATS.em.Carabineros) : CATS.pr;
   return `<h2 id="report-title">Nuevo <em>reporte</em></h2>
-    <aside class="report-emergency" aria-label="Teléfonos de emergencia"><b>¿Emergencia inmediata?</b><span>Llama primero:</span><a href="tel:133">133 Carabineros</a><a href="tel:132">132 Bomberos</a><a href="tel:131">131 Ambulancia</a></aside>
     <div class="report-progress" id="report-progress" aria-live="polite"><div class="report-progress-copy"><span id="report-step-current">1 de 3</span><b id="report-step-label">Tipo y categoría</b></div><div class="report-progress-track"><span id="report-progress-fill"></span></div></div>
     <div class="two report-layout" id="report-layout" data-report-step="1"><form class="box report-form" id="rform" novalidate>
     <section class="report-step" data-step="1" aria-label="Tipo y categoría">
