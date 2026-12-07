@@ -29,6 +29,7 @@ const S = {
 };
 const $ = s => document.querySelector(s);
 let pendingVerificationEmail = '';
+let pendingMfaToken = '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isStaff = () => S.user && ['staff', 'admin'].includes(S.user.role);
 
@@ -418,6 +419,9 @@ function startLiveTracking(reportId) {
     toast('No se pudo continuar el seguimiento de ubicación');
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
 }
+function vMfa() {
+  return `<form class="auth box" id="mfa-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Segundo factor de seguridad</span></div><h2>Confirma tu <em>identidad</em></h2><p class="hint">Abre Google Authenticator o Microsoft Authenticator e ingresa el código de seis dígitos.</p><label for="mfa-code">Código autenticador</label><input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required><button class="btn full" style="margin-top:18px" type="submit">Continuar</button></form>`;
+}
 function vLogin() {
   return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2><p class="hint">Accede con tu correo y contraseña.</p>
     <label for="em">Correo</label><input id="em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
@@ -435,13 +439,18 @@ function vPerfil() {
     <p>${esc(notification.message)}</p><small>${ago(notification.created_at)} · Reporte #${notification.report_id}</small>
     ${notification.is_read ? '' : `<button class="btn ghost sm" type="button" data-read-notification="${notification.id}">Marcar como leída</button>`}
   </article>`).join('');
-  return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesion</a></div></section>
+  const phone = S.user.phone_number || '';
+  const totpStatus = S.user.totp_enabled ? '<span class="verified-badge">Autenticador activado</span>' : '<button class="btn pr" type="button" data-totp-setup>Configurar autenticador</button>';
+  const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
+  return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
+    <section class="box phone-verification"><h3>Verificación del teléfono</h3><p class="hint">Agrega tu número en formato internacional para proteger tu cuenta y recibir códigos por SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><label for="phone-code">Código SMS</label><input id="phone-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000"><div class="phone-status">${phoneStatus}</div><div class="row"><button class="btn ghost" type="submit" name="action" value="send">Enviar código</button><button class="btn pr" type="submit" name="action" value="verify">Verificar teléfono</button></div></form></section>
     <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos.</p>'}</section>`;
 }
 function vRegister() {
   return `<form class="auth box" id="regform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Únete a tu comunidad</span></div><h2>Crear <em>cuenta</em></h2><p class="hint">Regístrate para reportar y seguir situaciones de tu barrio.</p>
     <label for="reg-name">Nombre</label><input id="reg-name" type="text" autocomplete="name" maxlength="120" placeholder="Tu nombre" required>
     <label for="reg-em">Correo</label><input id="reg-em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
+    <label for="reg-phone">Teléfono (opcional)</label><input id="reg-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678">
     <label for="reg-pw">Contraseña</label><input id="reg-pw" type="password" autocomplete="new-password" minlength="8" required>
     <button class="btn full" style="margin-top:18px" type="submit">Crear cuenta</button>
     <p class="hint" style="margin-top:12px">¿Ya tienes cuenta? <a href="#/ingresar">Ingresar</a></p></form>`;
@@ -594,6 +603,14 @@ function mUsuarios() {
     ${S.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${u.reports}</td><td>${u.role === 'citizen' ? `<button class="blk ${u.is_blocked ? 'un' : ''}" data-block="${u.id}" data-to="${u.is_blocked ? 0 : 1}">${u.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+function mountTotpPanel() {
+  if (document.querySelector('.totp-verification') || !S.user) return;
+  const panel = document.createElement('section');
+  panel.className = 'box totp-verification';
+  panel.innerHTML = `<h3>Autenticador gratuito</h3><p class="hint">Usa Google Authenticator o Microsoft Authenticator para proteger tu cuenta sin SMS.</p><div class="totp-status">${S.user.totp_enabled ? '<span class="verified-badge">Autenticador activado</span>' : '<button class="btn pr" type="button" data-totp-setup>Configurar autenticador</button>'}</div><div id="totp-setup" hidden></div>`;
+  document.querySelector('.notification-list')?.before(panel);
+}
+
 /* ---------- router ---------- */
 function routeFromLocation() {
   if (location.hash.startsWith('#/')) return location.hash.slice(2).replace(/^\/+|\/+$/g, '');
@@ -623,10 +640,11 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister, 'verificar-correo': vVerifyEmail }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
+  if (route === 'perfil') mountTotpPanel();
   initMaps();
   document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => button.remove());
   if (route !== lastRoute) window.scrollTo(0, 0);
@@ -692,6 +710,21 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-export-reports]')) { exportMuniReports(); return; }
+  if (t.closest('[data-totp-setup]')) {
+    try {
+      const setup = await api('/api/totp/setup');
+      const target = document.querySelector('#totp-setup');
+      if (target) { target.hidden = false; target.innerHTML = `<p class="hint">Escanea este QR con tu app autenticadora y escribe el código generado.</p><img class="totp-qr" src="${setup.qr_data_url}" alt="Código QR para configurar el autenticador"><label for="totp-code">Código de seis dígitos</label><input id="totp-code" inputmode="numeric" maxlength="6" placeholder="000000"><button class="btn pr" type="button" data-totp-enable>Activar autenticador</button>`; }
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (t.closest('[data-totp-enable]')) {
+    try {
+      const result = await api('/api/totp/enable', { method: 'POST', body: { code: $('#totp-code').value.trim() } });
+      S.user.totp_enabled = result.totp_enabled; localStorage.setItem('cs_user', JSON.stringify(S.user)); toast(result.message); render(true);
+    } catch (error) { toast(error.message); }
+    return;
+  }
   if (t.closest('[data-dismiss-report-confirmation]')) {
     localStorage.removeItem('cs_last_report');
     t.closest('.report-confirmation')?.remove();
@@ -809,6 +842,25 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'phone-form') {
+    const phone = $('#phone-number').value.trim();
+    const action = e.submitter?.value;
+    try {
+      const path = action === 'verify' ? '/api/phone/verify' : '/api/phone/send-code';
+      const body = action === 'verify' ? { phone_number: phone, code: $('#phone-code').value.trim() } : { phone_number: phone };
+      const result = await api(path, { method: 'POST', body });
+      if (S.user) { S.user.phone_number = result.phone_number || phone; S.user.phone_verified = action === 'verify' ? 1 : 0; localStorage.setItem('cs_user', JSON.stringify(S.user)); }
+      toast(result.message); render(true);
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (e.target.id === 'mfa-form') {
+    try {
+      S.user = await api('/api/totp/login', { method: 'POST', body: { mfa_token: pendingMfaToken, code: $('#mfa-code').value.trim() } });
+      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Bienvenida/o, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+    } catch (error) { toast(error.message); }
+    return;
+  }
   if (e.target.id === 'lform') {
     try {
       S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
@@ -816,6 +868,11 @@ document.addEventListener('submit', async e => {
       toast('Bienvenida/o, ' + (S.user.full_name || S.user.email));
       go(isStaff() ? '/muni' : '/', true);
     } catch (err) {
+      if (err.payload?.mfa_required) {
+        pendingMfaToken = err.payload.mfa_token;
+        go('/mfa', true);
+        return;
+      }
       if (err.payload?.verification_required) {
         pendingVerificationEmail = err.payload.email || $('#em').value;
         go('/verificar-correo', true);
@@ -825,7 +882,7 @@ document.addEventListener('submit', async e => {
   }
   if (e.target.id === 'regform') {
     try {
-      const result = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, password: $('#reg-pw').value } });
+      const result = await api('/api/register', { method: 'POST', body: { full_name: $('#reg-name').value, email: $('#reg-em').value, phone_number: $('#reg-phone').value, password: $('#reg-pw').value } });
       pendingVerificationEmail = result.email || $('#reg-em').value;
       go('/verificar-correo', true);
       toast('Te enviamos un código para confirmar tu correo.');
