@@ -718,7 +718,7 @@ async function loginWithPasskey() {
     const credential = await navigator.credentials.get({ publicKey: options });
     const response = credential.response;
     S.user = await api('/api/passkey/login/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), authenticatorData: bytesToB64(response.authenticatorData), signature: bytesToB64(response.signature), userHandle: response.userHandle ? bytesToB64(response.userHandle) : null } } });
-    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Bienvenida/o, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Hola, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
   } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo ingresar con huella. Usa tu correo y contraseña.')); }
 }
 // Los errores de WebAuthn vienen del navegador, en inglés y en jerga técnica.
@@ -1082,7 +1082,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'mfa-form') {
     try {
       S.user = await api('/api/totp/login', { method: 'POST', body: { mfa_token: pendingMfaToken, code: $('#mfa-code').value.trim() } });
-      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Bienvenida/o, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Hola, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
     } catch (error) { toast(error.message); }
     return;
   }
@@ -1090,7 +1090,7 @@ document.addEventListener('submit', async e => {
     try {
       S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
-      toast('Bienvenida/o, ' + (S.user.full_name || S.user.email));
+      toast('Hola, ' + (S.user.full_name || S.user.email));
       go(isStaff() ? '/muni' : '/', true);
     } catch (err) {
       if (err.payload?.mfa_required) {
@@ -1133,7 +1133,7 @@ document.addEventListener('submit', async e => {
       S.user = await api('/api/verify-email', { method: 'POST', body: { email, code: $('#verify-code').value.trim() } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
       pendingVerificationEmail = '';
-      toast('Correo confirmado. Bienvenida/o, ' + (S.user.full_name || S.user.email));
+      toast('Correo confirmado. Hola, ' + (S.user.full_name || S.user.email));
       go(isStaff() ? '/muni' : '/', true);
     } catch (err) { toast(err.message); }
   }
