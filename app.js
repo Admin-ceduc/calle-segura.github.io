@@ -884,8 +884,21 @@ function showLiveAlert(newReports, escalated = []) {
   alertBox.setAttribute('role', urgent ? 'alert' : 'status');
   alertBox.innerHTML = `<div><b>${esc(heading)}</b><span>${esc(detail)}</span></div><button class="btn sm" type="button" data-live-alert-open="${esc(first.id)}">Ver en el mapa</button><button class="btn ghost sm" type="button" data-live-alert-close>Cerrar</button>`;
   document.body.append(alertBox);
+  placeLiveAlert();
   playAlertSound(alertLevel([...newReports, ...escalated]));
 }
+// La alerta va justo debajo de la barra superior / pestañas para no taparlas.
+function placeLiveAlert() {
+  const alertBox = document.querySelector('.live-alert');
+  if (!alertBox) return;
+  const bottom = Math.max(0, ...[...document.querySelectorAll('header, .rail')]
+    .map(el => el.getBoundingClientRect())
+    .filter(box => box.height && box.bottom > 0 && box.top < window.innerHeight / 2)
+    .map(box => box.bottom));
+  alertBox.style.top = `${Math.round(bottom) + 10}px`;
+}
+window.addEventListener('resize', placeLiveAlert);
+window.addEventListener('scroll', placeLiveAlert, { passive: true });
 function clearLiveAlert() {
   document.querySelector('.live-alert')?.remove();
   unseenEmergencies = 0;
