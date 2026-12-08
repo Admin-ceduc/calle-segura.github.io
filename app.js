@@ -254,7 +254,7 @@ function muniShell(route, body) {
   const nuevos = S.reports.filter(r => r.status === 'Nuevo').length;
   return `<div class="muni"><nav class="rail" aria-label="Navegación municipal">
     <a class="lg" href="#/muni"><img src="logo-calle-segura.png" alt=""><span>Calle Segura</span></a>
-    <a class="${on('muni')}" href="#/muni" title="Resumen">${ico('grid')}<span>Resumen</span></a>
+    <a class="${on('muni')}" href="#/muni" title="Resumen">${ico('grid')}<span>Resumen</span>${liveBadgeHtml()}</a>
     <a class="${on('muni/reportes')}" href="#/muni/reportes" title="Reportes">${ico('list')}<span>Reportes</span>${nuevos ? `<span class="badge">${nuevos}</span>` : ''}</a>
     <a class="${on('muni/usuarios')}" href="#/muni/usuarios" title="Usuarios">${ico('users')}<span>Usuarios</span></a>
     <a class="out" href="#/salir" title="Salir" aria-label="Cerrar sesión">${ico('out')}<span>Cerrar sesión</span></a></nav>
@@ -890,6 +890,7 @@ function showLiveAlert(newReports, escalated = []) {
   const { heading, featured, total, urgentCount } = liveAlertSummary();
   unseenEmergencies = urgentCount;
   document.title = urgentCount ? `(${urgentCount}) ${BASE_TITLE}` : BASE_TITLE;
+  updateLiveBadge();
   const detail = `${featured.category}${featured.emergency_service ? ` · ${featured.emergency_service}` : ''}`;
   document.querySelector('.live-alert')?.remove();
   const alertBox = document.createElement('aside');
@@ -901,6 +902,19 @@ function showLiveAlert(newReports, escalated = []) {
   placeLiveAlert();
   // El sonido corresponde a lo que acaba de llegar, no a lo acumulado.
   playAlertSound(alertLevel([...newReports, ...escalated]));
+}
+// Mismo número que el título de la pestaña, visible dentro de la app (en el
+// celular el título de la pestaña no se ve).
+function liveBadgeHtml() {
+  return unseenEmergencies
+    ? `<span class="badge" data-live-badge aria-label="${plural(unseenEmergencies, 'emergencia sin ver', 'emergencias sin ver')}">${unseenEmergencies}</span>`
+    : '';
+}
+function updateLiveBadge() {
+  const link = document.querySelector('.rail a[href="#/muni"][title="Resumen"]');
+  if (!link) return;
+  link.querySelector('[data-live-badge]')?.remove();
+  link.insertAdjacentHTML('beforeend', liveBadgeHtml());
 }
 // La alerta va justo debajo de la barra superior / pestañas para no taparlas.
 function placeLiveAlert() {
@@ -920,6 +934,7 @@ function clearLiveAlert() {
   pendingEscalated.clear();
   unseenEmergencies = 0;
   document.title = BASE_TITLE;
+  updateLiveBadge();
 }
 async function pollMuniReports() {
   muniPollTimer = null;
