@@ -406,3 +406,4 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .push-box{margin-top:16px}.push-box h3{margin:0 0 4px}
+.recovery-box{margin-top:16px;padding:14px;border:2px dashed var(--line,#cbd5e1);border-radius:12px}.recovery-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;margin:10px 0 14px;padding-left:22px}.recovery-list code{font-size:16px;letter-spacing:1px}.totp-verification input{margin-bottom:8px}

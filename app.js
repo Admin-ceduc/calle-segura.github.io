@@ -268,7 +268,7 @@ function stats(list) {
   return `<div class="stats"><div class="dk"><b>${list.length}</b><span>Reportes</span></div><div><b>${n(r => r.type === 'em')}</b><span>Emergencias</span></div><div><b>${n(r => r.type === 'pr')}</b><span>Problemas</span></div><div><b>${n(r => r.status === 'Resuelto')}</b><span>Resueltos</span></div></div>`;
 }
 function vInicio() {
-  const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar ingreso con huella</button>' : '';
+  const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar ingreso con huella o rostro</button>' : '';
   const welcomePanel = S.user
     ? `<div class="herocard">${mapHTML('all')}</div>`
     : `<div class="hero-access box"><div class="access-icon">⌖</div><h3>Ingresa para continuar</h3><p>Para ver el mapa y reportar una situación necesitas iniciar sesión.</p><a class="btn pr full" href="#/ingresar">Ingresar</a><small>¿Primera vez? <a href="#/registrar">Crea una cuenta</a></small></div>`;
@@ -468,14 +468,14 @@ function startLiveTracking(reportId) {
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
 }
 function vMfa() {
-  return `<form class="auth box" id="mfa-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Verificación en dos pasos</span></div><h2>Confirma tu <em>identidad</em></h2><p class="hint">Abre Google Authenticator o Microsoft Authenticator y escribe el código que muestra para Calle Segura.</p><label for="mfa-code">Código de 6 dígitos</label><input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required><button class="btn full" style="margin-top:18px" type="submit">Ingresar</button><p class="hint" style="margin-top:12px"><a href="#/ingresar">Volver a ingresar con tu contraseña</a></p></form>`;
+  return `<form class="auth box" id="mfa-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Verificación en dos pasos</span></div><h2>Confirma tu <em>identidad</em></h2><p class="hint">Abre Google Authenticator o Microsoft Authenticator y escribe el código que muestra para Calle Segura.</p><label for="mfa-code" id="mfa-label">Código de 6 dígitos</label><input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="000000" required><button class="btn full" style="margin-top:18px" type="submit">Ingresar</button><p class="hint" style="margin-top:12px"><a href="#" data-mfa-recovery>¿No tienes tu celular? Usa un código de recuperación</a></p><p class="hint"><a href="#/ingresar">Volver a ingresar con tu contraseña</a></p></form>`;
 }
 function vLogin() {
   return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2>
     <label for="em">Correo</label><input id="em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
     <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
     <button class="btn full" style="margin-top:18px" type="submit">Ingresar</button>
-    <button class="btn full biometric" type="button" id="passkey-login">🔐 Ingresar con huella</button>
+    <button class="btn full biometric" type="button" id="passkey-login">🔐 Ingresar con huella o rostro</button>
     <a class="btn full ghost" href="#/ingresar-codigo" data-code-login-start>✉️ Ingresar con código por correo</a>
     <p class="hint" style="margin-top:12px">¿No tienes cuenta? <a href="#/registrar">Crear una cuenta</a></p>
     <p class="hint">Personal municipal: ingresa con las credenciales asignadas.</p></form>`;
@@ -690,8 +690,22 @@ function mountTotpPanel() {
   if (document.querySelector('.totp-verification') || !S.user) return;
   const panel = document.createElement('section');
   panel.className = 'box totp-verification';
-  panel.innerHTML = `<h3>Verificación en dos pasos</h3><p class="hint">Además de tu contraseña, al ingresar te pediremos un código de una app como Google Authenticator o Microsoft Authenticator.</p><div class="totp-status">${S.user.totp_enabled ? '<span class="verified-badge">Verificación en dos pasos activada</span>' : '<button class="btn pr" type="button" data-totp-setup>Activar verificación en dos pasos</button>'}</div><div id="totp-setup" hidden></div>`;
+  panel.innerHTML = `<h3>Verificación en dos pasos</h3><p class="hint">Además de tu contraseña, al ingresar te pediremos un código de una app como Google Authenticator o Microsoft Authenticator.</p><div class="totp-status">${S.user.totp_enabled ? '<span class="verified-badge">Verificación en dos pasos activada</span><p class="hint">Si perdiste tus códigos de recuperación o ya usaste varios, genera otros (los anteriores dejan de servir).</p><label for="recovery-totp">Código actual de tu app</label><input id="recovery-totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button class="btn ghost sm" type="button" data-recovery-regenerate>Generar nuevos códigos de recuperación</button><p class="hint" style="margin-top:14px">¿Cambiaste de celular? Desactívala con tu contraseña y vuelve a activarla en el teléfono nuevo.</p><label for="totp-disable-password">Contraseña</label><input id="totp-disable-password" type="password" autocomplete="current-password"><button class="btn ghost sm" type="button" data-totp-disable>Desactivar verificación en dos pasos</button>' : '<button class="btn pr" type="button" data-totp-setup>Activar verificación en dos pasos</button>'}</div><div id="totp-setup" hidden></div><div id="recovery-codes"></div>`;
   document.querySelector('.notification-list')?.before(panel);
+}
+function showRecoveryCodes(codes) {
+  const target = document.getElementById('recovery-codes');
+  if (!target || !codes?.length) return;
+  const text = `Calle Segura - códigos de recuperación (${S.user?.email || ''})\nCada código sirve una sola vez si pierdes el celular con tu app autenticadora.\n\n${codes.join('\n')}\n`;
+  target.innerHTML = `<div class="recovery-box"><h3>Guarda tus códigos de recuperación</h3><p class="hint">Si pierdes o cambias el celular, podrás entrar con uno de estos códigos en vez del de la app. <b>Cada uno sirve una sola vez.</b> Guárdalos fuera de este teléfono (papel, Drive o tu gestor de contraseñas). No los volveremos a mostrar.</p><ol class="recovery-list">${codes.map(c => `<li><code>${esc(c)}</code></li>`).join('')}</ol><div class="row"><button class="btn sm" type="button" data-recovery-copy>Copiar</button><button class="btn ghost sm" type="button" data-recovery-download>Descargar .txt</button></div></div>`;
+  target.querySelector('[data-recovery-copy]').onclick = () => navigator.clipboard.writeText(text).then(() => toast('Códigos copiados'), () => toast('No se pudo copiar; anótalos a mano.'));
+  target.querySelector('[data-recovery-download]').onclick = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: 'calle-segura-codigos-recuperacion.txt' });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function b64ToBytes(value) {
@@ -1133,7 +1147,35 @@ document.addEventListener('click', async e => {
     try {
       const result = await api('/api/totp/enable', { method: 'POST', body: { code: $('#totp-code').value.trim() } });
       S.user.totp_enabled = result.totp_enabled; localStorage.setItem('cs_user', JSON.stringify(S.user)); toast(result.message); render(true);
+      showRecoveryCodes(result.recovery_codes);
     } catch (error) { toast(error.message); }
+    return;
+  }
+  if (t.closest('[data-totp-disable]')) {
+    try {
+      const result = await api('/api/totp/disable', { method: 'POST', body: { password: $('#totp-disable-password').value } });
+      S.user.totp_enabled = 0; localStorage.setItem('cs_user', JSON.stringify(S.user)); toast(result.message); render(true);
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (t.closest('[data-recovery-regenerate]')) {
+    try {
+      const result = await api('/api/totp/recovery-codes', { method: 'POST', body: { code: $('#recovery-totp').value.trim() } });
+      toast(result.message);
+      showRecoveryCodes(result.recovery_codes);
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (t.closest('[data-mfa-recovery]')) {
+    e.preventDefault();
+    const input = $('#mfa-code');
+    const recovery = input.inputMode === 'numeric';
+    Object.assign(input, { inputMode: recovery ? 'text' : 'numeric', placeholder: recovery ? 'ABCD-EFGH' : '000000', value: '' });
+    input.autocomplete = recovery ? 'off' : 'one-time-code';
+    input.style.textTransform = recovery ? 'uppercase' : '';
+    $('#mfa-label').textContent = recovery ? 'Código de recuperación' : 'Código de 6 dígitos';
+    t.closest('[data-mfa-recovery]').textContent = recovery ? 'Usar el código de la app' : '¿No tienes tu celular? Usa un código de recuperación';
+    input.focus();
     return;
   }
   if (t.closest('[data-dismiss-report-confirmation]')) {
@@ -1278,7 +1320,11 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'mfa-form') {
     try {
       S.user = await api('/api/totp/login', { method: 'POST', body: { mfa_token: pendingMfaToken, code: $('#mfa-code').value.trim() } });
-      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Hola, ' + personName(S.user)); go(isStaff() ? '/muni' : '/', true);
+      const left = S.user.recovery_codes_left; delete S.user.recovery_codes_left;
+      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = '';
+      if (left !== undefined) toast(left ? `Usaste un código de recuperación. Te quedan ${left}. Si cambiaste de celular, ve a Perfil para configurarlo de nuevo.` : 'Usaste tu último código de recuperación. Genera nuevos en Perfil.');
+      else toast('Hola, ' + personName(S.user));
+      go(isStaff() ? '/muni' : '/', true);
     } catch (error) { toast(error.message); }
     return;
   }
