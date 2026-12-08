@@ -544,7 +544,21 @@ function mResumen() {
     ${stats(activos)}
     <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
     <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día: no hay reportes abiertos.</p>'}</div></div>
-    <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>`;
+    <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>
+    <div class="box" style="margin-top:16px"><h3>Respaldo de datos</h3><p class="hint">El servidor guarda una copia automática cada día (últimos 30 días). Descarga una copia de vez en cuando y guárdala en otro lugar (computador, Drive) por si el servidor falla.</p><button class="btn ghost sm" type="button" data-backup-download>⬇️ Descargar respaldo</button></div>`;
+}
+async function downloadBackup(button) {
+  button.disabled = true;
+  try {
+    const response = await fetch(`${API}/api/backup/download`, { headers: { Authorization: `Bearer ${S.user?.token || ''}` } });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'No se pudo descargar el respaldo.');
+    const url = URL.createObjectURL(await response.blob());
+    const link = Object.assign(document.createElement('a'), { href: url, download: `calle_segura-${new Date().toISOString().slice(0, 10)}.db.gz` });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Respaldo descargado. Guárdalo en un lugar seguro: contiene datos personales.');
+  } catch (error) { toast(error.message); }
+  button.disabled = false;
 }
 function prioritySort(reports) {
   const priorityOrder = { Urgente: 0, Alta: 1, Normal: 2 };
@@ -1084,6 +1098,8 @@ document.addEventListener('click', async e => {
   const liveOpen = t.closest('[data-live-alert-open]');
   if (liveOpen) { clearLiveAlert(); openReportMap(liveOpen.dataset.liveAlertOpen); return; }
   if (t.closest('[data-live-alert-close]')) { clearLiveAlert(); return; }
+  const backupButton = t.closest('[data-backup-download]');
+  if (backupButton) { await downloadBackup(backupButton); return; }
   const pushAction = t.closest('[data-push]')?.dataset.push;
   if (pushAction === 'on') { await enablePush(); return; }
   if (pushAction === 'off') { await disablePush(); return; }
