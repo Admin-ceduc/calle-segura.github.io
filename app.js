@@ -540,6 +540,7 @@ function mResumen() {
     : sinRevisar === 1 ? '1 reporte nuevo espera revisión.'
       : `${sinRevisar} reportes nuevos esperan revisión.`;
   return `<div class="banner"><div><h1>Panel <em>municipal</em></h1><p>${pendingLine}</p><p class="banner-alert">${urgentes} ${urgentes === 1 ? 'urgente' : 'urgentes'} · ${sinAsignar} sin responsable</p></div><a class="btn pr" href="#/muni/reportes">Gestionar reportes</a></div>
+    <div class="box push-box" id="push-box">${pushPanelHtml()}</div>
     ${stats(activos)}
     <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
     <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día: no hay reportes abiertos.</p>'}</div></div>
@@ -770,6 +771,10 @@ async function render(skipData = false) {
   if (route.startsWith('muni') && isStaff()) { if (!muniPollTimer) scheduleMuniPoll(); }
   else { stopMuniPolling(); clearLiveAlert(); }
   if (route === 'salir') {
+    // Al cerrar sesión a propósito, este dispositivo deja de recibir avisos.
+    // (El cierre por inactividad no los quita: el personal debe seguir enterándose.)
+    if (isStaff()) await disablePush({ silent: true });
+    pushSynced = false; pushState = 'checking';
     try { await api('/api/logout', { method: 'POST' }); } catch {}
     S.user = null; S.reports = []; S.users = []; S.notifications = []; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
   }
@@ -779,6 +784,7 @@ async function render(skipData = false) {
   if (route.startsWith('muni')) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
+    if (route === 'muni' && pushState === 'checking') refreshPushState();
   } else {
     const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa }[route] || vInicio;
     app.innerHTML = shell(route, v());
@@ -920,6 +926,71 @@ function showLiveAlert(newReports, escalated = []) {
   // El sonido corresponde a lo que acaba de llegar, no a lo acumulado.
   playAlertSound(alertLevel([...newReports, ...escalated]));
 }
+// --- Avisos push (llegan con la pantalla bloqueada o el portal cerrado) ---
+// Estado: 'unsupported' | 'denied' | 'off' | 'on' | 'checking'
+let pushState = 'checking', pushSynced = false;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushPanelHtml() {
+  const title = '<h3>Avisos en este dispositivo</h3>';
+  if (pushState === 'unsupported') return `${title}<p class="hint">Este navegador no permite avisos con la pantalla bloqueada. Abre el portal en Chrome (Android o computador) para recibirlos.</p>`;
+  if (pushState === 'denied') return `${title}<p class="hint">Los avisos están bloqueados para este sitio. Para activarlos, toca el candado junto a la dirección → Permisos → Notificaciones → Permitir, y recarga.</p>`;
+  if (pushState === 'on') return `${title}<p class="hint">✅ Activos: te avisaremos de cada reporte nuevo aunque tengas el teléfono bloqueado. Las emergencias se quedan en pantalla hasta que las abras.</p><div class="row"><button class="btn sm" type="button" data-push="test">Enviar aviso de prueba</button><button class="btn ghost sm" type="button" data-push="off">Desactivar</button></div>`;
+  if (pushState === 'checking') return `${title}<p class="hint">Revisando…</p>`;
+  return `${title}<p class="hint">Recibe cada reporte nuevo como notificación, incluso con el portal cerrado o el teléfono bloqueado.</p><button class="btn sm" type="button" data-push="on">Activar avisos</button>`;
+}
+function updatePushPanel() {
+  const box = document.getElementById('push-box');
+  if (box) box.innerHTML = pushPanelHtml();
+}
+async function currentPushSubscription() {
+  // getRegistration no se queda esperando si el service worker aún no existe.
+  const registration = await navigator.serviceWorker.getRegistration();
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+async function refreshPushState() {
+  if (!pushSupported()) { pushState = 'unsupported'; return updatePushPanel(); }
+  if (Notification.permission === 'denied') { pushState = 'denied'; return updatePushPanel(); }
+  try {
+    const subscription = await currentPushSubscription();
+    pushState = subscription && Notification.permission === 'granted' ? 'on' : 'off';
+    // Una vez por carga, se reconfirma en el servidor (p. ej. tras cambiar de cuenta).
+    if (subscription && !pushSynced && isStaff()) {
+      pushSynced = true;
+      api('/api/push/subscribe', { method: 'POST', body: subscription.toJSON() }).catch(() => {});
+    }
+  } catch { pushState = 'off'; }
+  updatePushPanel();
+}
+function base64UrlToBytes(value) {
+  const padded = (value + '='.repeat((4 - value.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+}
+async function enablePush() {
+  if (!pushSupported()) return toast('Este navegador no permite avisos. Usa Chrome.');
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') { await refreshPushState(); return toast('Sin permiso no podemos enviarte avisos.'); }
+  try {
+    const { public_key: publicKey } = await api('/api/push/public-key');
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) });
+    const result = await api('/api/push/subscribe', { method: 'POST', body: subscription.toJSON() });
+    pushSynced = true;
+    toast(result.message);
+  } catch (error) { toast(error.message || 'No se pudieron activar los avisos.'); }
+  await refreshPushState();
+}
+async function disablePush({ silent = false } = {}) {
+  try {
+    const subscription = pushSupported() ? await currentPushSubscription() : null;
+    if (subscription) {
+      await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: subscription.endpoint } }).catch(() => {});
+      await subscription.unsubscribe();
+    }
+    if (!silent) toast('Avisos desactivados en este dispositivo');
+  } catch (error) { if (!silent) toast(error.message); }
+  pushSynced = false;
+  if (!silent) await refreshPushState();
+}
 // Mismo número que el título de la pestaña, visible dentro de la app (en el
 // celular el título de la pestaña no se ve).
 function liveBadgeHtml() {
@@ -1013,6 +1084,14 @@ document.addEventListener('click', async e => {
   const liveOpen = t.closest('[data-live-alert-open]');
   if (liveOpen) { clearLiveAlert(); openReportMap(liveOpen.dataset.liveAlertOpen); return; }
   if (t.closest('[data-live-alert-close]')) { clearLiveAlert(); return; }
+  const pushAction = t.closest('[data-push]')?.dataset.push;
+  if (pushAction === 'on') { await enablePush(); return; }
+  if (pushAction === 'off') { await disablePush(); return; }
+  if (pushAction === 'test') {
+    try { toast((await api('/api/push/test', { method: 'POST' })).message + '. Debería llegarte en unos segundos.'); }
+    catch (error) { toast(error.message); }
+    return;
+  }
   if (t.closest('[data-live-alert-all]')) { clearLiveAlert(); go('/muni/reportes'); return; }
   if (t.closest('#register-passkey')) { await registerPasskey(); return; }
   if (t.closest('#passkey-login')) { await loginWithPasskey(); return; }

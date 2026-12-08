@@ -1,11 +1,11 @@
-const CACHE_NAME = 'calle-segura-v41';
+﻿const CACHE_NAME = 'calle-segura-v42';
 const APP_BASE = self.registration.scope;
 const appAsset = path => new URL(path, APP_BASE).href;
 const APP_SHELL = [
   appAsset(''),
   appAsset('index.html'),
-  appAsset('codigo.css?v=20'),
-  appAsset('app.js?v=40'),
+  appAsset('codigo.css?v=21'),
+  appAsset('app.js?v=41'),
   appAsset('logo-calle-segura.png'),
   appAsset('logo-mark.svg?v=2'),
   appAsset('manifest.webmanifest')
@@ -23,6 +23,33 @@ self.addEventListener('activate', event => {
       .then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
+});
+
+// Avisos push: llegan aunque la página esté cerrada o el teléfono bloqueado.
+self.addEventListener('push', event => {
+  let message = {};
+  try { message = event.data ? event.data.json() : {}; } catch { message = { body: event.data ? event.data.text() : '' }; }
+  const urgent = !!message.urgent;
+  event.waitUntil(self.registration.showNotification(message.title || 'Calle Segura', {
+    body: message.body || 'Hay novedades en el portal municipal.',
+    tag: message.tag || 'calle-segura',
+    renotify: true,
+    requireInteraction: urgent,
+    vibrate: urgent ? [300, 150, 300, 150, 300] : [200],
+    icon: appAsset('logo-calle-segura.png'),
+    badge: appAsset('logo-mark.svg?v=2'),
+    data: { url: appAsset(message.url || '#/muni') }
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || appAsset('#/muni');
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
+    const open = windows.find(client => client.url.startsWith(APP_BASE));
+    if (open) return open.focus().then(client => client.navigate ? client.navigate(target) : client);
+    return self.clients.openWindow(target);
+  }));
 });
 
 self.addEventListener('fetch', event => {

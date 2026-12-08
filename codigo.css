@@ -405,3 +405,4 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .sos{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.push-box{margin-top:16px}.push-box h3{margin:0 0 4px}
