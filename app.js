@@ -37,6 +37,7 @@ const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 let idleTimer = null;
 const $ = s => document.querySelector(s);
 let pendingVerificationEmail = '';
+let loginCodeEmail = '', loginCodeSent = false;
 let pendingMfaToken = '';
 const capitalize = s => String(s ?? '').trim().split(/\s+/).map(w => w.charAt(0).toLocaleUpperCase('es') + w.slice(1)).join(' ');
 const personName = u => (u?.full_name ? capitalize(u.full_name) : u?.email || '');
@@ -475,6 +476,7 @@ function vLogin() {
     <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
     <button class="btn full" style="margin-top:18px" type="submit">Ingresar</button>
     <button class="btn full biometric" type="button" id="passkey-login">🔐 Ingresar con huella</button>
+    <a class="btn full ghost" href="#/ingresar-codigo" data-code-login-start>✉️ Ingresar con código por correo</a>
     <p class="hint" style="margin-top:12px">¿No tienes cuenta? <a href="#/registrar">Crear una cuenta</a></p>
     <p class="hint">Personal municipal: ingresa con las credenciales asignadas.</p></form>`;
 }
@@ -500,6 +502,21 @@ function vRegister() {
     <label for="reg-pw">Contraseña</label><input id="reg-pw" type="password" autocomplete="new-password" minlength="8" aria-describedby="reg-pw-hint" required><small class="hint" id="reg-pw-hint">Al menos 8 caracteres.</small>
     <button class="btn full" style="margin-top:18px" type="submit">Crear cuenta</button>
     <p class="hint" style="margin-top:12px">¿Ya tienes cuenta? <a href="#/ingresar">Ingresar</a></p></form>`;
+}
+// Ingreso sin contraseña: primero el correo, luego el código de 6 dígitos.
+function vLoginCode() {
+  const brand = '<div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Ingreso sin contraseña</span></div>';
+  if (!loginCodeSent) {
+    return `<form class="auth box" id="code-login-form">${brand}<h2>Ingresar con <em>código</em></h2><p class="hint">Escribe tu correo y te enviaremos un código de 6 dígitos para entrar, sin contraseña.</p>
+      <label for="code-em">Correo</label><input id="code-em" type="email" autocomplete="email" placeholder="vecina@correo.cl" value="${esc(loginCodeEmail)}" required>
+      <button class="btn full" style="margin-top:18px" type="submit" name="action" value="send">Enviarme el código</button>
+      <p class="hint" style="margin-top:12px"><a href="#/ingresar">Volver a ingresar con contraseña</a></p></form>`;
+  }
+  return `<form class="auth box" id="code-login-form">${brand}<h2>Revisa tu <em>correo</em></h2><p class="hint">Si hay una cuenta con <b>${esc(loginCodeEmail)}</b>, te llegó un código. Puede tardar un minuto; revisa también la carpeta de spam.</p>
+    <label for="code-value">Código de 6 dígitos</label><input id="code-value" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+    <button class="btn full" style="margin-top:18px" type="submit" name="action" value="verify">Ingresar</button>
+    <button class="btn full ghost" type="submit" name="action" value="send" formnovalidate>Reenviar código</button>
+    <p class="hint" style="margin-top:12px"><a href="#/ingresar-codigo" data-code-login-reset>Usar otro correo</a> · <a href="#/ingresar">Ingresar con contraseña</a></p></form>`;
 }
 function vVerifyEmail() {
   return `<form class="auth box" id="verify-email-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Verificación de cuenta</span></div><h2>Confirma tu <em>correo</em></h2><p class="hint">Ingresa el código de seis dígitos enviado a tu correo para activar la cuenta.</p>
@@ -763,7 +780,7 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa }[route] || vInicio;
+    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
@@ -999,6 +1016,8 @@ document.addEventListener('click', async e => {
   if (t.closest('[data-live-alert-all]')) { clearLiveAlert(); go('/muni/reportes'); return; }
   if (t.closest('#register-passkey')) { await registerPasskey(); return; }
   if (t.closest('#passkey-login')) { await loginWithPasskey(); return; }
+  if (t.closest('[data-code-login-start]')) { loginCodeEmail = $('#em')?.value.trim() || loginCodeEmail; loginCodeSent = false; }
+  if (t.closest('[data-code-login-reset]')) { e.preventDefault(); loginCodeSent = false; render(true); return; }
   if (t.closest('[data-totp-setup]')) {
     try {
       const setup = await api('/api/totp/setup');
@@ -1166,6 +1185,40 @@ document.addEventListener('submit', async e => {
       S.user = await api('/api/totp/login', { method: 'POST', body: { mfa_token: pendingMfaToken, code: $('#mfa-code').value.trim() } });
       localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Hola, ' + personName(S.user)); go(isStaff() ? '/muni' : '/', true);
     } catch (error) { toast(error.message); }
+    return;
+  }
+  if (e.target.id === 'code-login-form') {
+    if (e.submitter?.value === 'send') {
+      const field = $('#code-em');
+      if (field) loginCodeEmail = field.value.trim();
+      try {
+        await api('/api/login/code/request', { method: 'POST', body: { email: loginCodeEmail } });
+        const firstSend = !loginCodeSent;
+        loginCodeSent = true;
+        if (firstSend) render(true);
+        toast(firstSend ? 'Te enviamos el código. Revisa tu correo.' : 'Código reenviado. Usa el más reciente.');
+      } catch (err) {
+        // Si ya hay un código vigente, se pasa igual al paso de escribirlo.
+        if (err.status === 429 && !loginCodeSent && /Ya te enviamos/.test(err.message)) { loginCodeSent = true; render(true); }
+        toast(err.message);
+      }
+      return;
+    }
+    try {
+      S.user = await api('/api/login/code/verify', { method: 'POST', body: { email: loginCodeEmail, code: $('#code-value').value.trim() } });
+      localStorage.setItem('cs_user', JSON.stringify(S.user));
+      loginCodeEmail = ''; loginCodeSent = false;
+      toast('Hola, ' + personName(S.user));
+      go(isStaff() ? '/muni' : '/', true);
+    } catch (err) {
+      if (err.payload?.mfa_required) {
+        pendingMfaToken = err.payload.mfa_token;
+        loginCodeSent = false;
+        go('/mfa', true);
+        return;
+      }
+      toast(err.message);
+    }
     return;
   }
   if (e.target.id === 'lform') {

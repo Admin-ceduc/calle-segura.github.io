@@ -199,6 +199,7 @@ body.map-expanded{overflow:hidden}
 @media (max-width:600px){.live-alert{flex-wrap:wrap;top:12px}.live-alert div{flex-basis:100%}}
 .toast{position:fixed;right:20px;bottom:20px;width:max-content;max-width:min(320px,calc(100% - 32px));box-sizing:border-box;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.35;background:var(--g);color:#fff;padding:11px 16px;border-radius:14px;font-size:14px;font-weight:600;z-index:60;box-shadow:var(--sh-lg);animation:toast-in .25s ease-out both}
 @keyframes live-alert-in{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
+.auth .btn.full+.btn.full{margin-top:10px}
 @keyframes toast-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 footer{padding:22px;text-align:center;font-size:14px;color:var(--mute)}
 
