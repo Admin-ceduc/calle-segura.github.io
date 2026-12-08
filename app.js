@@ -827,38 +827,64 @@ function userIsBusy() {
   const el = document.activeElement;
   return !!(document.querySelector('dialog[open]') || (el && el.matches('input, select, textarea')));
 }
-function playAlertSound() {
+// Un sonido por nivel: urgente (emergencias) se distingue sin mirar la pantalla.
+const ALERT_SOUNDS = {
+  urgente: { type: 'square', freq: 1000, volume: 0.5, beeps: [0, 0.4, 0.8], length: 0.3 },
+  alta: { type: 'triangle', freq: 800, volume: 0.45, beeps: [0, 0.45], length: 0.25 },
+  normal: { type: 'sine', freq: 660, volume: 0.4, beeps: [0], length: 0.35 },
+};
+function alertLevel(reports) {
+  if (reports.some(r => r.type === 'em' || r.priority === 'Urgente')) return 'urgente';
+  if (reports.some(r => r.priority === 'Alta')) return 'alta';
+  return 'normal';
+}
+function playAlertSound(level = 'urgente') {
+  const sound = ALERT_SOUNDS[level] || ALERT_SOUNDS.urgente;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    [0, 0.25].forEach(offset => {
+    sound.beeps.forEach(offset => {
       const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.15, ctx.currentTime + offset);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.2);
+      const start = ctx.currentTime + offset, end = start + sound.length;
+      osc.type = sound.type;
+      osc.frequency.value = sound.freq;
+      gain.gain.setValueAtTime(sound.volume, start);
+      gain.gain.setValueAtTime(sound.volume, end - 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, end);
       osc.connect(gain).connect(ctx.destination);
-      osc.start(ctx.currentTime + offset);
-      osc.stop(ctx.currentTime + offset + 0.2);
+      osc.start(start);
+      osc.stop(end);
     });
-    window.setTimeout(() => ctx.close(), 800);
+    window.setTimeout(() => ctx.close(), (Math.max(...sound.beeps) + sound.length) * 1000 + 300);
   } catch {}
 }
-function showLiveAlert(newReports) {
+const PRIORITY_RANK = { Urgente: 0, Alta: 1, Normal: 2 };
+const priorityRank = r => PRIORITY_RANK[r.priority] ?? 2;
+function showLiveAlert(newReports, escalated = []) {
   const emergencies = newReports.filter(r => r.type === 'em');
-  unseenEmergencies += emergencies.length;
+  const urgent = alertLevel([...newReports, ...escalated]) === 'urgente';
+  unseenEmergencies += emergencies.length + escalated.filter(r => r.priority === 'Urgente').length;
   document.title = unseenEmergencies ? `(${unseenEmergencies}) ${BASE_TITLE}` : BASE_TITLE;
-  const first = emergencies[0] || newReports[0];
-  const total = newReports.length;
-  const heading = emergencies.length
-    ? (emergencies.length === 1 ? 'Nueva emergencia' : `${emergencies.length} emergencias nuevas`)
-    : (total === 1 ? 'Nuevo reporte' : `${total} reportes nuevos`);
+  let first, heading;
+  if (newReports.length) {
+    first = emergencies[0] || newReports.find(r => r.priority === 'Urgente') || newReports[0];
+    const total = newReports.length;
+    heading = emergencies.length
+      ? (emergencies.length === 1 ? 'Nueva emergencia' : `${emergencies.length} emergencias nuevas`)
+      : (total === 1 ? 'Nuevo reporte' : `${total} reportes nuevos`);
+  } else {
+    first = [...escalated].sort((a, b) => priorityRank(a) - priorityRank(b))[0];
+    heading = escalated.length === 1
+      ? `Reporte marcado como ${first.priority === 'Urgente' ? 'urgente' : 'prioridad alta'}`
+      : `${escalated.length} reportes subieron de prioridad`;
+  }
   const detail = `${first.category}${first.emergency_service ? ` · ${first.emergency_service}` : ''}`;
   document.querySelector('.live-alert')?.remove();
   const alertBox = document.createElement('aside');
-  alertBox.className = `live-alert ${emergencies.length ? 'em' : 'pr'}`;
-  alertBox.setAttribute('role', emergencies.length ? 'alert' : 'status');
+  alertBox.className = `live-alert ${urgent ? 'em' : 'pr'}`;
+  alertBox.setAttribute('role', urgent ? 'alert' : 'status');
   alertBox.innerHTML = `<div><b>${esc(heading)}</b><span>${esc(detail)}</span></div><button class="btn sm" type="button" data-live-alert-open="${esc(first.id)}">Ver en el mapa</button><button class="btn ghost sm" type="button" data-live-alert-close>Cerrar</button>`;
   document.body.append(alertBox);
-  if (emergencies.length) playAlertSound();
+  playAlertSound(alertLevel([...newReports, ...escalated]));
 }
 function clearLiveAlert() {
   document.querySelector('.live-alert')?.remove();
@@ -876,8 +902,13 @@ async function pollMuniReports() {
       const fresh = reports.filter(r => !knownReportIds.has(r.id));
       reports.forEach(r => knownReportIds.add(r.id));
       const changed = reportsSignature(reports) !== reportsSignature(S.reports);
+      const previous = new Map(S.reports.map(r => [r.id, r]));
+      const escalated = reports.filter(r => {
+        const before = previous.get(r.id);
+        return before && isActive(r) && r.status !== 'Resuelto' && priorityRank(r) < priorityRank(before);
+      });
       S.reports = reports;
-      if (fresh.length) showLiveAlert(fresh);
+      if (fresh.length || escalated.length) showLiveAlert(fresh, escalated);
       if (changed && !userIsBusy()) {
         if (routeFromLocation() === 'muni/reportes') updateMuniReportRows();
         else render(true);
@@ -1047,6 +1078,9 @@ document.addEventListener('change', async e => {
   if (priority) {
     try {
       await api(`/api/reports/${priority.dataset.priority}/priority`, { method: 'POST', body: { priority: priority.value } });
+      // Se actualiza la copia local para no avisarse a sí mismo de su propio cambio.
+      const changedReport = S.reports.find(r => String(r.id) === priority.dataset.priority);
+      if (changedReport) changedReport.priority = priority.value;
       toast('Prioridad actualizada');
       render();
     } catch (error) { toast(error.message); }
