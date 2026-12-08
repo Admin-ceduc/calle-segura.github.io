@@ -371,10 +371,14 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .side{width:auto;height:auto;flex-direction:row;gap:2px;overflow:visible}
   .side .org,.side .sub,.side .who{display:none}
   .side a{padding:10px 14px;font-size:14px;gap:6px}
-  .rail{position:sticky;top:0;width:100%;height:auto;flex-wrap:wrap;gap:4px;padding:8px 12px;overflow:visible}
-  .rail .lg{flex:1 0 100%;padding:0 4px 4px}
-  .rail a:not(.lg){height:44px;padding:0 10px}
-  .rail .out{margin:0 0 0 auto}
+  /* Logo arriba y las pestañas siempre en una sola fila: si no caben (p. ej. con
+     globos de aviso), el texto se recorta en vez de mandar "Salir" a otra fila. */
+  .rail{position:sticky;top:0;width:100%;height:auto;display:grid;grid-template-columns:repeat(3,minmax(0,max-content)) 1fr auto;gap:4px;padding:8px 12px;overflow:visible}
+  .rail .lg{grid-column:1/-1;padding:0 4px 4px}
+  .rail a:not(.lg){height:44px;padding:0 10px;min-width:0}
+  .rail a:not(.lg)>span:not(.badge){min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .rail .badge{flex:none}
+  .rail .out{grid-column:5;margin:0;justify-self:end}
   .rail .out span{display:none}
   .mmain{padding:22px 16px 40px}
   .leaflet-map{height:330px;border-radius:16px}
@@ -396,6 +400,7 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .logo{font-size:15px}.logo img{width:36px;height:36px}
   nav a{padding:10px 9px;font-size:13px}
   .rail a:not(.lg){gap:6px;padding:0 8px;font-size:13px}
+  .rail a:not(.lg):not(.out) svg{display:none}
   .sos{font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
