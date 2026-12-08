@@ -38,7 +38,9 @@ let idleTimer = null;
 const $ = s => document.querySelector(s);
 let pendingVerificationEmail = '';
 let pendingMfaToken = '';
-const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const capitalize = s => String(s ?? '').trim().split(/\s+/).map(w => w.charAt(0).toLocaleUpperCase('es') + w.slice(1)).join(' ');
+const personName = u => (u?.full_name ? capitalize(u.full_name) : u?.email || '');
+const esc = v =>String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isStaff = () => S.user && ['staff', 'admin'].includes(S.user.role);
 function resetIdleTimer() {
   if (idleTimer) window.clearTimeout(idleTimer);
@@ -479,7 +481,7 @@ function vLogin() {
 function vPerfil() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para ver tu perfil</h2><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
   const role = ROLE_LABELS[S.user.role] || ROLE_LABELS.citizen;
-  const name = S.user.full_name || S.user.email.split('@')[0];
+  const name = S.user.full_name ? personName(S.user) : S.user.email.split('@')[0];
   const notices = S.notifications.map(notification => `<article class="notice ${notification.is_read ? '' : 'unread'}">
     <p>${esc(notification.message)}</p><small>${ago(notification.created_at)} · Reporte #${notification.report_id}</small>
     ${notification.is_read ? '' : `<button class="btn ghost sm" type="button" data-read-notification="${notification.id}">Marcar como leída</button>`}
@@ -559,7 +561,7 @@ function muniReportRows() {
       <td>${ago(report.created_at)}</td>
       <td>${report.has_photo && report.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${report.id}">Ver foto</button>` : '—'}</td>
       <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
-      <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(user.full_name || user.email)}</option>`).join('')}</select></td>
+      <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
       <td><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button></td>
     </tr>`;
@@ -573,7 +575,7 @@ function mReportes() {
       <label>Estado<select id="muni-status-filter"><option value="all">Todos menos descartados</option>${STATUS_OPTIONS.map(status => `<option value="${status}" ${S.muniStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
       <label>Tipo<select id="muni-type-filter"><option value="all">Todos</option><option value="em" ${S.muniType === 'em' ? 'selected' : ''}>Emergencia</option><option value="pr" ${S.muniType === 'pr' ? 'selected' : ''}>Problema</option></select></label>
       <label>Prioridad<select id="muni-priority-filter"><option value="all">Todas</option>${['Urgente', 'Alta', 'Normal'].map(priority => `<option value="${priority}" ${S.muniPriority === priority ? 'selected' : ''}>${priority}</option>`).join('')}</select></label>
-      <label>Responsable<select id="muni-assignee-filter"><option value="all">Todos</option><option value="none" ${S.muniAssignee === 'none' ? 'selected' : ''}>Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${S.muniAssignee === String(user.id) ? 'selected' : ''}>${esc(user.full_name || user.email)}</option>`).join('')}</select></label>
+      <label>Responsable<select id="muni-assignee-filter"><option value="all">Todos</option><option value="none" ${S.muniAssignee === 'none' ? 'selected' : ''}>Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${S.muniAssignee === String(user.id) ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></label>
     </div>
     <p id="muni-result-count" class="hint">${muniFilteredReports().length} de ${S.reports.length} reportes</p>
     <div class="scroll"><table class="muni-table"><thead><tr><th>Tipo / prioridad</th><th>Categoría</th><th>Descripción</th><th>Ubicación</th><th>Antigüedad</th><th>Foto</th><th>Estado</th><th>Responsable</th><th>Prioridad</th><th></th></tr></thead><tbody>${muniReportRows()}</tbody></table></div>`;
@@ -718,7 +720,7 @@ async function loginWithPasskey() {
     const credential = await navigator.credentials.get({ publicKey: options });
     const response = credential.response;
     S.user = await api('/api/passkey/login/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), authenticatorData: bytesToB64(response.authenticatorData), signature: bytesToB64(response.signature), userHandle: response.userHandle ? bytesToB64(response.userHandle) : null } } });
-    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Hola, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Hola, ' + personName(S.user)); go(isStaff() ? '/muni' : '/', true);
   } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo ingresar con huella. Usa tu correo y contraseña.')); }
 }
 // Los errores de WebAuthn vienen del navegador, en inglés y en jerga técnica.
@@ -1082,7 +1084,7 @@ document.addEventListener('submit', async e => {
   if (e.target.id === 'mfa-form') {
     try {
       S.user = await api('/api/totp/login', { method: 'POST', body: { mfa_token: pendingMfaToken, code: $('#mfa-code').value.trim() } });
-      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Hola, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+      localStorage.setItem('cs_user', JSON.stringify(S.user)); pendingMfaToken = ''; toast('Hola, ' + personName(S.user)); go(isStaff() ? '/muni' : '/', true);
     } catch (error) { toast(error.message); }
     return;
   }
@@ -1090,7 +1092,7 @@ document.addEventListener('submit', async e => {
     try {
       S.user = await api('/api/login', { method: 'POST', body: { email: $('#em').value, password: $('#pw').value } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
-      toast('Hola, ' + (S.user.full_name || S.user.email));
+      toast('Hola, ' + personName(S.user));
       go(isStaff() ? '/muni' : '/', true);
     } catch (err) {
       if (err.payload?.mfa_required) {
@@ -1133,7 +1135,7 @@ document.addEventListener('submit', async e => {
       S.user = await api('/api/verify-email', { method: 'POST', body: { email, code: $('#verify-code').value.trim() } });
       localStorage.setItem('cs_user', JSON.stringify(S.user));
       pendingVerificationEmail = '';
-      toast('Correo confirmado. Hola, ' + (S.user.full_name || S.user.email));
+      toast('Correo confirmado. Hola, ' + personName(S.user));
       go(isStaff() ? '/muni' : '/', true);
     } catch (err) { toast(err.message); }
   }
