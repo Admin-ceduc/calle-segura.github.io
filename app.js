@@ -18,6 +18,12 @@ const CATS = {
 };
 const SERVICES = ['Carabineros', 'Bomberos', 'Ambulancia', 'Seguridad municipal', 'Otro'];
 const STATUSES = ['Nuevo', 'Visto', 'En curso', 'Resuelto'];
+// "Descartado" es moderación: reportes falsos u ofensivos. No cuenta en estadísticas ni sale en el mapa.
+const DISCARDED = 'Descartado';
+const STATUS_OPTIONS = [...STATUSES, DISCARDED];
+const isActive = r => r.status !== DISCARDED;
+const EMERGENCY_MIN_DESCRIPTION = 10;
+const ROLE_LABELS = { citizen: 'Vecino/a', staff: 'Funcionario/a municipal', admin: 'Administrador/a' };
 const LEBU_CENTER = [-37.6163, -73.6511];
 const B = { minLat: -37.66, maxLat: -37.57, minLon: -73.70, maxLon: -73.60 };
 const LEBU_BOUNDS = [[B.minLat, B.minLon], [B.maxLat, B.maxLon]];
@@ -27,14 +33,31 @@ const S = {
   muniPriority: 'all', muniAssignee: 'all',
   sel: null, type: 'em', pick: null, photo: null, form: {}, tracking: null
 };
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+let idleTimer = null;
 const $ = s => document.querySelector(s);
 let pendingVerificationEmail = '';
 let pendingMfaToken = '';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isStaff = () => S.user && ['staff', 'admin'].includes(S.user.role);
+function resetIdleTimer() {
+  if (idleTimer) window.clearTimeout(idleTimer);
+  if (!S.user) return;
+  idleTimer = window.setTimeout(async () => {
+    if (!S.user) return;
+    try { await api('/api/logout', { method: 'POST' }); } catch {}
+    S.user = null; S.reports = []; S.users = []; S.notifications = [];
+    localStorage.removeItem('cs_user');
+    toast('Sesión cerrada por inactividad');
+    go('/ingresar', true);
+  }, IDLE_TIMEOUT_MS);
+}
+['click', 'keydown', 'pointerdown', 'touchstart', 'scroll'].forEach(eventName => {
+  window.addEventListener(eventName, resetIdleTimer, { passive: true });
+});
 
 async function api(path, opts) {
-  if (API_UNCONFIGURED) throw new Error('El backend de Calle Segura todavía no está conectado.');
+  if (API_UNCONFIGURED) throw new Error('Calle Segura no está disponible por ahora. Intenta más tarde.');
   const headers = {};
   if (S.user?.token) headers.Authorization = `Bearer ${S.user.token}`;
   const fetchOptions = opts ? { ...opts, headers } : { headers };
@@ -56,12 +79,14 @@ async function api(path, opts) {
     });
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('El servidor tardó demasiado en responder. Intenta nuevamente.');
+    // fetch lanza TypeError ("Failed to fetch") cuando no hay conexión: no mostrarlo en inglés.
+    if (error instanceof TypeError) throw new Error('No hay conexión con Calle Segura. Revisa tu internet e intenta nuevamente.');
     throw error;
   } finally {
     window.clearTimeout(timeout);
   }
   if (!r.ok) {
-    const error = new Error(d.error || 'Error de servidor');
+    const error = new Error(d.error || 'Algo falló en el servidor. Intenta nuevamente en unos minutos.');
     error.status = r.status;
     error.payload = d;
     throw error;
@@ -134,7 +159,7 @@ function setPick(lat, lon, recenter) {
   saveReportForm();
   drawPick(recenter);
   const hint = $('#pickhint');
-  if (hint) hint.textContent = 'Punto marcado ✓. Arrastra para explorar y toca otro lugar para cambiarlo.';
+  if (hint) hint.textContent = 'Lugar marcado. Para cambiarlo, toca otro punto del mapa.';
 }
 function setPickerExpanded(expanded) {
   const panel = $('#picker-panel');
@@ -171,7 +196,8 @@ function initMaps() {
     if (el._leaflet_id) return;
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
-    const list = kind === 'filtered' ? S.reports.filter(r => S.filter === 'all' || r.type === S.filter) : S.reports;
+    const active = S.reports.filter(isActive);
+    const list = kind === 'filtered' ? active.filter(r => S.filter === 'all' || r.type === S.filter) : active;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
     const center = point ? [point.lat, point.lon] : selectedReport ? [selectedReport.latitude, selectedReport.longitude] : LEBU_CENTER;
@@ -239,20 +265,20 @@ function stats(list) {
   return `<div class="stats"><div class="dk"><b>${list.length}</b><span>Reportes</span></div><div><b>${n(r => r.type === 'em')}</b><span>Emergencias</span></div><div><b>${n(r => r.type === 'pr')}</b><span>Problemas</span></div><div><b>${n(r => r.status === 'Resuelto')}</b><span>Resueltos</span></div></div>`;
 }
 function vInicio() {
-  const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar huella</button>' : '';
+  const passkeyAction = S.user ? '<button class="btn ghost" type="button" id="register-passkey">🔐 Activar ingreso con huella</button>' : '';
   const welcomePanel = S.user
     ? `<div class="herocard">${mapHTML('all')}</div>`
-    : `<div class="hero-access box"><div class="access-icon">⌖</div><h3>Ingresa para continuar</h3><p>Para ver el mapa y reportar una situación necesitas iniciar sesión.</p><a class="btn pr full" href="#/ingresar">Ingresar ahora</a><small>Acceso con correo y contraseña</small></div>`;
+    : `<div class="hero-access box"><div class="access-icon">⌖</div><h3>Ingresa para continuar</h3><p>Para ver el mapa y reportar una situación necesitas iniciar sesión.</p><a class="btn pr full" href="#/ingresar">Ingresar</a><small>¿Primera vez? <a href="#/registrar">Crea una cuenta</a></small></div>`;
   return `<section class="hero"><div><h1>Tu calle, <em>más segura</em> entre todos.</h1>
     <p class="lead">Reporta emergencias y problemas de tu barrio en segundos y sigue cómo la municipalidad responde.</p>
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
     </div>
     ${welcomePanel}</section>
-    ${stats(S.reports)}
+    ${stats(S.reports.filter(isActive))}
     <h2>Así funciona</h2><div class="steps">
-    <div class="box"><div class="n">1</div><h3>Marca el lugar</h3><p>Toca el mapa donde ocurre lo que quieres reportar.</p></div>
-    <div class="box"><div class="n">2</div><h3>Cuéntanos qué pasa</h3><p>Elige si es emergencia o problema y describe brevemente.</p></div>
-    <div class="box"><div class="n">3</div><h3>Sigue el estado</h3><p>Nuevo, visto, en curso o resuelto: lo ves en el mapa.</p></div></div>`;
+    <div class="box"><div class="n">1</div><h3>Cuéntanos qué pasa</h3><p>Elige si es una emergencia o un problema del barrio y agrega detalles si los tienes.</p></div>
+    <div class="box"><div class="n">2</div><h3>Marca el lugar</h3><p>Usa tu ubicación o toca el mapa donde ocurre.</p></div>
+    <div class="box"><div class="n">3</div><h3>Sigue el estado</h3><p>En el mapa verás si tu reporte está nuevo, visto, en curso o resuelto.</p></div></div>`;
 }
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
@@ -260,7 +286,7 @@ function reportCard(r) {
   return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${photo}</div>`;
 }
 function vMapa() {
-  if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Inicia sesión para ver el mapa y gestionar tus reportes.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
+  if (!S.user) return `<div class="auth box"><h2>Ingresa para ver el mapa</h2><p class="hint">Inicia sesión para ver los reportes de tu barrio y seguir los tuyos.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
   let confirmation = null;
   try { confirmation = JSON.parse(localStorage.getItem('cs_last_report') || 'null'); } catch { localStorage.removeItem('cs_last_report'); }
   const confirmationBanner = confirmation?.id
@@ -272,9 +298,10 @@ function vMapa() {
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
-  return `${confirmationBanner}<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtro">${seg}</div>
+  const emptyList = { all: 'Todavía no hay reportes.', em: 'No hay emergencias reportadas.', pr: 'No hay problemas reportados.' }[S.filter] || 'No hay reportes.';
+  return `${confirmationBanner}<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtrar reportes por tipo">${seg}</div>
     <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el detalle${S.sel ? ' · <a href="#/mapa" data-clear>quitar selección</a>' : ''}.</p>${reportAction}</div>
-    <div>${shown.map(reportCard).join('') || '<p class="hint">No hay reportes.</p>'}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
+    <div>${shown.map(reportCard).join('') || `<p class="hint">${emptyList}</p>`}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
 }
 function vReportar() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Necesitas una cuenta para que podamos hacer seguimiento.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -285,20 +312,20 @@ function vReportar() {
     <div class="two report-layout" id="report-layout" data-report-step="1"><form class="box report-form" id="rform" novalidate>
     <section class="report-step" data-step="1" aria-label="Tipo y categoría">
     <label>Tipo</label><div class="types"><button type="button" class="em ${S.type === 'em' ? 'on' : ''}" data-type="em">🚨 Emergencia</button><button type="button" class="pr ${S.type === 'pr' ? 'on' : ''}" data-type="pr">🛠 Problema</button></div>
-    <label for="cat">Categoría</label><select id="cat">${categories.map(c => `<option ${c === f.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
-    <input id="customcat" value="${esc(f.customCat || '')}" placeholder="Escribe la categoría" maxlength="80" hidden>
-    <label id="service-label" for="service">Compañía o servicio de emergencia</label><select id="service">${SERVICES.map(service => `<option ${service === (f.service || 'Carabineros') ? 'selected' : ''}>${service}</option>`).join('')}</select>
+    <label id="service-label" for="service">Servicio de emergencia</label><select id="service">${SERVICES.map(service => `<option ${service === (f.service || 'Carabineros') ? 'selected' : ''}>${service}</option>`).join('')}</select>
+    <label for="cat">¿Qué está pasando?</label><select id="cat">${categories.map(c => `<option ${c === f.category ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <input id="customcat" value="${esc(f.customCat || '')}" placeholder="Ej: árbol caído" aria-label="Describe qué está pasando" maxlength="80" hidden>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1" hidden>Volver</button><button class="btn" type="button" data-report-next="2">Continuar</button></div>
     </section>
     <section class="report-step" data-step="2" aria-label="Detalles del reporte">
-    <label for="desc">Descripción (opcional)</label><textarea id="desc" placeholder="Agrega detalles si los tienes">${esc(f.desc || '')}</textarea>
-    <label for="addr">Dirección o referencia</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
-    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> Si es un robo o asalto, compartir mi ubicación en vivo mientras la página esté abierta.</label>
-    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Disponible para Bomberos o reportes de Problema. Puedes tomarla ahora o elegirla desde tu galería. Máximo 5 MB; JPG, PNG o WebP.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
+    <label for="desc" id="desc-label">Descripción (opcional)</label><textarea id="desc" maxlength="1000" aria-describedby="desc-hint" placeholder="Qué ves, desde cuándo, si hay personas en riesgo">${esc(f.desc || '')}</textarea><small class="hint" id="desc-hint" hidden>Obligatoria en emergencias: con una frase basta, por ejemplo «Choque de dos autos, hay un herido».</small>
+    <label for="addr">Dirección o referencia (opcional)</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
+    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> Compartir mi ubicación en vivo mientras esta página siga abierta (solo en reportes de robo o asalto).</label>
+    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP, hasta 5 MB.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
     <button class="btn full report-submit report-submit-desktop ${S.type}" style="margin-top:18px" type="submit">Enviar reporte</button></form>
-    <div class="box picker-panel" id="picker-panel"><div class="picker-head"><h3>Marca la ubicación</h3><div class="picker-head-actions"><button type="button" class="btn ghost sm" id="open-picker">Ampliar mapa</button><button type="button" class="btn ghost sm" id="close-picker" hidden>Cerrar mapa</button></div></div><button type="button" class="btn gps" id="usegps">⌖ Usar mi ubicación</button>${mapHTML('picker')}<p class="hint" id="pickhint">${S.pick ? 'Punto marcado ✓. Arrastra para explorar y toca otro lugar para cambiarlo.' : 'Toca el mapa para ampliarlo y marcar ese punto. También puedes usar «Ampliar mapa» y elegirlo después.'}</p>
+    <div class="box picker-panel" id="picker-panel"><div class="picker-head"><h3>Marca la ubicación</h3><div class="picker-head-actions"><button type="button" class="btn ghost sm" id="open-picker">Ampliar mapa</button><button type="button" class="btn ghost sm" id="close-picker" hidden>Cerrar mapa</button></div></div><button type="button" class="btn gps" id="usegps">⌖ Usar mi ubicación</button>${mapHTML('picker')}<p class="hint" id="pickhint">${S.pick ? 'Lugar marcado. Para cambiarlo, toca otro punto del mapa.' : 'Toca el mapa donde ocurre o usa tu ubicación.'}</p>
     <div class="report-mobile-actions"><button class="btn ghost" type="button" data-report-back="2">Volver a detalles</button><button class="btn full report-submit ${S.type}" type="submit" form="rform">Enviar reporte</button></div></div></div>`;
 }
 function setCustomCategory() {
@@ -335,6 +362,20 @@ function setEmergencyService() {
   label.hidden = !visible;
   select.hidden = !visible;
   select.required = visible;
+  const descLabel = $('#desc-label'), desc = $('#desc'), descHint = $('#desc-hint');
+  if (descLabel) descLabel.textContent = visible ? 'Describe la situación' : 'Descripción (opcional)';
+  if (desc) desc.required = visible;
+  if (descHint) descHint.hidden = !visible;
+}
+// Devuelve true si falta la descripción obligatoria de una emergencia (y avisa).
+function emergencyDescriptionMissing() {
+  if (S.type !== 'em') return false;
+  const desc = $('#desc');
+  if ((desc?.value.trim().length || 0) >= EMERGENCY_MIN_DESCRIPTION) return false;
+  toast('Describe brevemente qué está pasando para que puedan ayudarte');
+  setReportStep(2);
+  desc?.focus();
+  return true;
 }
 function setCategoryOptions(selected = '') {
   const select = $('#cat');
@@ -365,14 +406,14 @@ function setReportStep(step) {
   window.setTimeout(() => pickMap?.invalidateSize(), 0);
 }
 function useGps() {
-  if (!navigator.geolocation) { toast('Este navegador no permite usar GPS'); return; }
+  if (!navigator.geolocation) { toast('Este navegador no puede usar tu ubicación. Toca el lugar en el mapa.'); return; }
   if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
     if (location.hostname === 'calle-segura') {
       toast('Abriendo una dirección compatible con ubicación…');
       window.setTimeout(() => { window.location.href = `http://localhost${location.pathname}${location.search}${location.hash}`; }, 500);
       return;
     }
-    toast('La ubicación requiere abrir este sitio mediante HTTPS');
+    toast('Tu ubicación no está disponible en esta dirección del sitio. Toca el lugar en el mapa.');
     return;
   }
   const button = $('#usegps');
@@ -383,7 +424,11 @@ function useGps() {
     toast('Ubicación encontrada');
   }, error => {
     if (button) { button.disabled = false; button.textContent = '⌖ Usar mi ubicación'; }
-    const message = error.code === 1 ? 'Permite el acceso a la ubicación' : error.code === 2 ? 'No se pudo encontrar tu ubicación' : 'El GPS tardó demasiado';
+    const message = error.code === 1
+      ? 'El permiso de ubicación está bloqueado. Actívalo en tu navegador o toca el lugar en el mapa.'
+      : error.code === 2
+        ? 'No pudimos encontrar tu ubicación. Toca el lugar en el mapa.'
+        : 'El GPS tardó demasiado. Intenta de nuevo o toca el lugar en el mapa.';
     toast(message);
   }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 }
@@ -393,9 +438,9 @@ function stopLiveTracking(showMessage = true) {
   if (showMessage) toast('Seguimiento de ubicación detenido');
 }
 function startLiveTracking(reportId) {
-  if (!navigator.geolocation) { toast('Este navegador no permite seguimiento GPS'); return; }
+  if (!navigator.geolocation) { toast('Tu reporte se envió, pero este navegador no puede compartir tu ubicación en vivo.'); return; }
   if (!window.isSecureContext && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-    toast('El seguimiento requiere abrir el sitio mediante HTTPS');
+    toast('Tu reporte se envió, pero la ubicación en vivo no está disponible en esta dirección del sitio.');
     return;
   }
   stopLiveTracking(false);
@@ -416,42 +461,41 @@ function startLiveTracking(reportId) {
   };
   S.tracking.watchId = navigator.geolocation.watchPosition(sendPosition, () => {
     stopLiveTracking(false);
-    toast('No se pudo continuar el seguimiento de ubicación');
+    toast('Se detuvo el envío de tu ubicación en vivo. Revisa el permiso de ubicación.');
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
 }
 function vMfa() {
-  return `<form class="auth box" id="mfa-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Segundo factor de seguridad</span></div><h2>Confirma tu <em>identidad</em></h2><p class="hint">Abre Google Authenticator o Microsoft Authenticator e ingresa el código de seis dígitos.</p><label for="mfa-code">Código autenticador</label><input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required><button class="btn full" style="margin-top:18px" type="submit">Continuar</button></form>`;
+  return `<form class="auth box" id="mfa-form"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Verificación en dos pasos</span></div><h2>Confirma tu <em>identidad</em></h2><p class="hint">Abre Google Authenticator o Microsoft Authenticator y escribe el código que muestra para Calle Segura.</p><label for="mfa-code">Código de 6 dígitos</label><input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required><button class="btn full" style="margin-top:18px" type="submit">Ingresar</button><p class="hint" style="margin-top:12px"><a href="#/ingresar">Volver a ingresar con tu contraseña</a></p></form>`;
 }
 function vLogin() {
-  return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2><p class="hint">Accede con tu correo y contraseña.</p>
+  return `<form class="auth box" id="lform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Acceso seguro a tu comunidad</span></div><h2>Ingresar a <em>Calle Segura</em></h2>
     <label for="em">Correo</label><input id="em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
     <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
-    <button class="btn full" style="margin-top:18px" type="submit">Entrar</button>
-    <button class="btn full biometric" type="button" id="passkey-login">🔐 Entrar con huella</button>
+    <button class="btn full" style="margin-top:18px" type="submit">Ingresar</button>
+    <button class="btn full biometric" type="button" id="passkey-login">🔐 Ingresar con huella</button>
     <p class="hint" style="margin-top:12px">¿No tienes cuenta? <a href="#/registrar">Crear una cuenta</a></p>
     <p class="hint">Personal municipal: ingresa con las credenciales asignadas.</p></form>`;
 }
 function vPerfil() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para ver tu perfil</h2><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
-  const role = S.user.role === 'admin' ? 'Administrador/a' : S.user.role === 'staff' ? 'Funcionario/a municipal' : 'Vecino/a';
+  const role = ROLE_LABELS[S.user.role] || ROLE_LABELS.citizen;
   const name = S.user.full_name || S.user.email.split('@')[0];
   const notices = S.notifications.map(notification => `<article class="notice ${notification.is_read ? '' : 'unread'}">
     <p>${esc(notification.message)}</p><small>${ago(notification.created_at)} · Reporte #${notification.report_id}</small>
     ${notification.is_read ? '' : `<button class="btn ghost sm" type="button" data-read-notification="${notification.id}">Marcar como leída</button>`}
   </article>`).join('');
   const phone = S.user.phone_number || '';
-  const totpStatus = S.user.totp_enabled ? '<span class="verified-badge">Autenticador activado</span>' : '<button class="btn pr" type="button" data-totp-setup>Configurar autenticador</button>';
   const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
   return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
-    <section class="box phone-verification"><h3>Verificación del teléfono</h3><p class="hint">Agrega tu número en formato internacional para proteger tu cuenta y recibir códigos por SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><label for="phone-code">Código SMS</label><input id="phone-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000"><div class="phone-status">${phoneStatus}</div><div class="row"><button class="btn ghost" type="submit" name="action" value="send">Enviar código</button><button class="btn pr" type="submit" name="action" value="verify">Verificar teléfono</button></div></form></section>
-    <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos.</p>'}</section>`;
+    <section class="box phone-verification"><h3>Teléfono de contacto</h3><p class="hint">Guarda un número para que puedan contactarte por tus reportes. No enviamos SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><div class="phone-status">${phoneStatus}</div><button class="btn pr" type="submit" name="action" value="send">Guardar teléfono</button></form></section>
+    <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>`;
 }
 function vRegister() {
   return `<form class="auth box" id="regform"><div class="auth-brand"><img src="logo-calle-segura.png" alt="Calle Segura"><span>Únete a tu comunidad</span></div><h2>Crear <em>cuenta</em></h2><p class="hint">Regístrate para reportar y seguir situaciones de tu barrio.</p>
     <label for="reg-name">Nombre</label><input id="reg-name" type="text" autocomplete="name" maxlength="120" placeholder="Tu nombre" required>
     <label for="reg-em">Correo</label><input id="reg-em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
     <label for="reg-phone">Teléfono (opcional)</label><input id="reg-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678">
-    <label for="reg-pw">Contraseña</label><input id="reg-pw" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="reg-pw">Contraseña</label><input id="reg-pw" type="password" autocomplete="new-password" minlength="8" aria-describedby="reg-pw-hint" required><small class="hint" id="reg-pw-hint">Al menos 8 caracteres.</small>
     <button class="btn full" style="margin-top:18px" type="submit">Crear cuenta</button>
     <p class="hint" style="margin-top:12px">¿Ya tienes cuenta? <a href="#/ingresar">Ingresar</a></p></form>`;
 }
@@ -466,15 +510,20 @@ function vVerifyEmail() {
 
 /* ---------- portal municipal ---------- */
 function mResumen() {
-  const c = s => S.reports.filter(r => r.status === s).length, max = Math.max(1, ...STATUSES.map(c));
-  const abiertos = S.reports.filter(r => r.status !== 'Resuelto');
+  const activos = S.reports.filter(isActive);
+  const c = s => activos.filter(r => r.status === s).length, max = Math.max(1, ...STATUSES.map(c));
+  const abiertos = activos.filter(r => r.status !== 'Resuelto');
   const urgentes = abiertos.filter(r => r.priority === 'Urgente').length;
   const sinAsignar = abiertos.filter(r => !r.assigned_to).length;
   const nuevos = prioritySort(abiertos).slice(0, 4);
-  return `<div class="banner"><div><h1>Panel <em>municipal</em></h1><p>${S.reports.filter(r => r.status === 'Nuevo').length} reportes nuevos esperan revisión.</p><p class="banner-alert">${urgentes} urgentes · ${sinAsignar} sin responsable</p></div><a class="btn pr" href="#/muni/reportes">Gestionar reportes</a></div>
-    ${stats(S.reports)}
+  const sinRevisar = S.reports.filter(r => r.status === 'Nuevo').length;
+  const pendingLine = sinRevisar === 0 ? 'No hay reportes nuevos por revisar.'
+    : sinRevisar === 1 ? '1 reporte nuevo espera revisión.'
+      : `${sinRevisar} reportes nuevos esperan revisión.`;
+  return `<div class="banner"><div><h1>Panel <em>municipal</em></h1><p>${pendingLine}</p><p class="banner-alert">${urgentes} ${urgentes === 1 ? 'urgente' : 'urgentes'} · ${sinAsignar} sin responsable</p></div><a class="btn pr" href="#/muni/reportes">Gestionar reportes</a></div>
+    ${stats(activos)}
     <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
-    <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día</p>'}</div></div>
+    <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día: no hay reportes abiertos.</p>'}</div></div>
     <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>`;
 }
 function prioritySort(reports) {
@@ -491,7 +540,7 @@ function muniFilteredReports() {
     const searchable = [report.category, report.description, report.address, report.assigned_name, report.assigned_email]
       .filter(Boolean).join(' ').toLocaleLowerCase();
     return (!query || searchable.includes(query))
-      && (S.muniStatus === 'all' || report.status === S.muniStatus)
+      && (S.muniStatus === 'all' ? isActive(report) : report.status === S.muniStatus)
       && (S.muniType === 'all' || report.type === S.muniType)
       && (S.muniPriority === 'all' || (report.priority || 'Normal') === S.muniPriority)
       && (S.muniAssignee === 'all' || (S.muniAssignee === 'none' ? !report.assigned_to : String(report.assigned_to) === S.muniAssignee));
@@ -509,7 +558,7 @@ function muniReportRows() {
       <td>${esc(report.address || 'Sin dirección')}<br><a class="hint" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(report.latitude)}&mlon=${encodeURIComponent(report.longitude)}#map=18/${encodeURIComponent(report.latitude)}/${encodeURIComponent(report.longitude)}" target="_blank" rel="noopener">Ver en mapa</a></td>
       <td>${ago(report.created_at)}</td>
       <td>${report.has_photo && report.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${report.id}">Ver foto</button>` : '—'}</td>
-      <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUSES.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
+      <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
       <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(user.full_name || user.email)}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
       <td><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button></td>
@@ -518,16 +567,16 @@ function muniReportRows() {
 }
 function mReportes() {
   const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
-  return `<div class="report-toolbar"><div><h2>Reportes</h2><p class="hint">Ordenados por prioridad. Emergencias quedan destacadas; la antigüedad es informativa, sin plazo oficial configurado.</p></div><button class="btn ghost" type="button" data-export-reports>Exportar CSV</button></div>
+  return `<div class="report-toolbar"><div><h2>Reportes</h2><p class="hint">Ordenados por prioridad. Las emergencias aparecen destacadas.</p></div><button class="btn ghost" type="button" data-export-reports>Exportar CSV</button></div>
     <div class="muni-filters">
       <label>Buscar<input id="muni-search" type="search" value="${esc(S.muniSearch)}" placeholder="Categoría, dirección o descripción"></label>
-      <label>Estado<select id="muni-status-filter"><option value="all">Todos</option>${STATUSES.map(status => `<option value="${status}" ${S.muniStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
+      <label>Estado<select id="muni-status-filter"><option value="all">Todos menos descartados</option>${STATUS_OPTIONS.map(status => `<option value="${status}" ${S.muniStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
       <label>Tipo<select id="muni-type-filter"><option value="all">Todos</option><option value="em" ${S.muniType === 'em' ? 'selected' : ''}>Emergencia</option><option value="pr" ${S.muniType === 'pr' ? 'selected' : ''}>Problema</option></select></label>
       <label>Prioridad<select id="muni-priority-filter"><option value="all">Todas</option>${['Urgente', 'Alta', 'Normal'].map(priority => `<option value="${priority}" ${S.muniPriority === priority ? 'selected' : ''}>${priority}</option>`).join('')}</select></label>
       <label>Responsable<select id="muni-assignee-filter"><option value="all">Todos</option><option value="none" ${S.muniAssignee === 'none' ? 'selected' : ''}>Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${S.muniAssignee === String(user.id) ? 'selected' : ''}>${esc(user.full_name || user.email)}</option>`).join('')}</select></label>
     </div>
     <p id="muni-result-count" class="hint">${muniFilteredReports().length} de ${S.reports.length} reportes</p>
-    <div class="scroll"><table class="muni-table"><thead><tr><th>Tipo / prioridad</th><th>Categoría</th><th>Descripción</th><th>Ubicación</th><th>Hace</th><th>Foto</th><th>Estado</th><th>Responsable</th><th>Prioridad</th><th></th></tr></thead><tbody>${muniReportRows()}</tbody></table></div>`;
+    <div class="scroll"><table class="muni-table"><thead><tr><th>Tipo / prioridad</th><th>Categoría</th><th>Descripción</th><th>Ubicación</th><th>Antigüedad</th><th>Foto</th><th>Estado</th><th>Responsable</th><th>Prioridad</th><th></th></tr></thead><tbody>${muniReportRows()}</tbody></table></div>`;
 }
 function csvCell(value) {
   const text = String(value ?? '');
@@ -600,15 +649,84 @@ async function showReportHistory(reportId) {
 }
 function mUsuarios() {
   return `<h2>Usuarios</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Correo</th><th>Rol</th><th>Reportes</th><th></th></tr></thead><tbody>
-    ${S.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${u.reports}</td><td>${u.role === 'citizen' ? `<button class="blk ${u.is_blocked ? 'un' : ''}" data-block="${u.id}" data-to="${u.is_blocked ? 0 : 1}">${u.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    ${S.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(ROLE_LABELS[u.role] || u.role)}${u.is_blocked ? ' · Bloqueado/a' : ''}</td><td>${u.reports}</td><td>${u.role === 'citizen' ? `<button class="blk ${u.is_blocked ? 'un' : ''}" data-block="${u.id}" data-to="${u.is_blocked ? 0 : 1}" aria-label="${u.is_blocked ? 'Desbloquear' : 'Bloquear'} a ${esc(u.email)}">${u.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function mountTotpPanel() {
   if (document.querySelector('.totp-verification') || !S.user) return;
   const panel = document.createElement('section');
   panel.className = 'box totp-verification';
-  panel.innerHTML = `<h3>Autenticador gratuito</h3><p class="hint">Usa Google Authenticator o Microsoft Authenticator para proteger tu cuenta sin SMS.</p><div class="totp-status">${S.user.totp_enabled ? '<span class="verified-badge">Autenticador activado</span>' : '<button class="btn pr" type="button" data-totp-setup>Configurar autenticador</button>'}</div><div id="totp-setup" hidden></div>`;
+  panel.innerHTML = `<h3>Verificación en dos pasos</h3><p class="hint">Además de tu contraseña, al ingresar te pediremos un código de una app como Google Authenticator o Microsoft Authenticator.</p><div class="totp-status">${S.user.totp_enabled ? '<span class="verified-badge">Verificación en dos pasos activada</span>' : '<button class="btn pr" type="button" data-totp-setup>Activar verificación en dos pasos</button>'}</div><div id="totp-setup" hidden></div>`;
   document.querySelector('.notification-list')?.before(panel);
+}
+
+function b64ToBytes(value) {
+  const pad = '='.repeat((4 - value.length % 4) % 4);
+  const raw = atob(value.replace(/-/g, '+').replace(/_/g, '/') + pad);
+  return Uint8Array.from(raw, char => char.charCodeAt(0));
+}
+function bytesToB64(value) {
+  const bytes = new Uint8Array(value);
+  let raw = ''; bytes.forEach(byte => { raw += String.fromCharCode(byte); });
+  return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function prepareCreationOptions(options) {
+  options.challenge = b64ToBytes(options.challenge);
+  options.user.id = b64ToBytes(options.user.id);
+  options.excludeCredentials = (options.excludeCredentials || []).map(item => ({ ...item, id: b64ToBytes(item.id) }));
+  return options;
+}
+function prepareRequestOptions(options) {
+  options.challenge = b64ToBytes(options.challenge);
+  options.allowCredentials = (options.allowCredentials || []).map(item => ({ ...item, id: b64ToBytes(item.id) }));
+  return options;
+}
+let qrLibPromise = null;
+function loadQrLib() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  qrLibPromise ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    script.crossOrigin = 'anonymous';
+    script.onload = () => window.qrcode ? resolve(window.qrcode) : reject(new Error('QR no disponible'));
+    script.onerror = () => { qrLibPromise = null; reject(new Error('QR no disponible')); };
+    document.head.appendChild(script);
+  });
+  return qrLibPromise;
+}
+
+async function totpQrDataUrl(text) {
+  const qrcode = await loadQrLib();
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return qr.createDataURL(5, 2);
+}
+
+async function registerPasskey() {
+  try {
+    const options = prepareCreationOptions(await api('/api/passkey/register/options'));
+    const credential = await navigator.credentials.create({ publicKey: options });
+    const response = credential.response;
+    await api('/api/passkey/register/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), attestationObject: bytesToB64(response.attestationObject) } } });
+    toast('Listo: ya puedes ingresar con tu huella en este teléfono');
+  } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo activar el ingreso con huella. Intenta nuevamente.')); }
+}
+async function loginWithPasskey() {
+  try {
+    const options = prepareRequestOptions(await api('/api/passkey/login/options'));
+    const credential = await navigator.credentials.get({ publicKey: options });
+    const response = credential.response;
+    S.user = await api('/api/passkey/login/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), authenticatorData: bytesToB64(response.authenticatorData), signature: bytesToB64(response.signature), userHandle: response.userHandle ? bytesToB64(response.userHandle) : null } } });
+    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Bienvenida/o, ' + (S.user.full_name || S.user.email)); go(isStaff() ? '/muni' : '/', true);
+  } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo ingresar con huella. Usa tu correo y contraseña.')); }
+}
+// Los errores de WebAuthn vienen del navegador, en inglés y en jerga técnica.
+function passkeyErrorMessage(error, fallback) {
+  if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') return 'Se canceló o venció la verificación con huella. Intenta nuevamente.';
+  if (error?.name === 'InvalidStateError') return 'Tu huella ya está activada en este teléfono.';
+  if (error?.name === 'NotSupportedError' || error?.name === 'SecurityError') return 'Este teléfono o navegador no permite ingresar con huella aquí.';
+  return error instanceof DOMException ? fallback : (error?.message || fallback);
 }
 
 /* ---------- router ---------- */
@@ -630,10 +748,13 @@ async function render(skipData = false) {
     if ($('#picker-panel')?.classList.contains('expanded')) setPickerExpanded(false);
     clearReportPhoto();
   }
+  if (route.startsWith('muni') && isStaff()) { if (!muniPollTimer) scheduleMuniPoll(); }
+  else { stopMuniPolling(); clearLiveAlert(); }
   if (route === 'salir') {
     try { await api('/api/logout', { method: 'POST' }); } catch {}
     S.user = null; S.reports = []; S.users = []; S.notifications = []; localStorage.removeItem('cs_user'); history.replaceState({}, '', '#/'); return render();
   }
+  resetIdleTimer();
   if (!S.user) S.reports = [];
   const app = $('#app');
   if (route.startsWith('muni')) {
@@ -646,7 +767,7 @@ async function render(skipData = false) {
   }
   if (route === 'perfil') mountTotpPanel();
   initMaps();
-  document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => button.remove());
+  document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => { button.hidden = !window.PublicKeyCredential; });
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
   if (S.user && !skipData) {
@@ -686,6 +807,90 @@ async function render(skipData = false) {
   }
 }
 
+/* ---------- avisos en vivo del portal municipal ---------- */
+const MUNI_POLL_MS = 30000;
+const BASE_TITLE = document.title;
+let muniPollTimer = null, knownReportIds = null, unseenEmergencies = 0;
+const reportsSignature = list => list.map(r => `${r.id}:${r.status}:${r.priority}:${r.assigned_to ?? ''}`).join('|');
+function stopMuniPolling() {
+  if (muniPollTimer) window.clearTimeout(muniPollTimer);
+  muniPollTimer = null;
+  knownReportIds = null;
+}
+function scheduleMuniPoll() {
+  if (muniPollTimer) window.clearTimeout(muniPollTimer);
+  muniPollTimer = window.setTimeout(pollMuniReports, MUNI_POLL_MS);
+}
+function userIsBusy() {
+  const el = document.activeElement;
+  return !!(document.querySelector('dialog[open]') || (el && el.matches('input, select, textarea')));
+}
+function playAlertSound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25].forEach(offset => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.2);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + offset);
+      osc.stop(ctx.currentTime + offset + 0.2);
+    });
+    window.setTimeout(() => ctx.close(), 800);
+  } catch {}
+}
+function showLiveAlert(newReports) {
+  const emergencies = newReports.filter(r => r.type === 'em');
+  unseenEmergencies += emergencies.length;
+  document.title = unseenEmergencies ? `(${unseenEmergencies}) ${BASE_TITLE}` : BASE_TITLE;
+  const first = emergencies[0] || newReports[0];
+  const total = newReports.length;
+  const heading = emergencies.length
+    ? (emergencies.length === 1 ? 'Nueva emergencia' : `${emergencies.length} emergencias nuevas`)
+    : (total === 1 ? 'Nuevo reporte' : `${total} reportes nuevos`);
+  const detail = `${first.category}${first.emergency_service ? ` · ${first.emergency_service}` : ''}`;
+  document.querySelector('.live-alert')?.remove();
+  const alertBox = document.createElement('aside');
+  alertBox.className = `live-alert ${emergencies.length ? 'em' : 'pr'}`;
+  alertBox.setAttribute('role', emergencies.length ? 'alert' : 'status');
+  alertBox.innerHTML = `<div><b>${esc(heading)}</b><span>${esc(detail)}</span></div><button class="btn sm" type="button" data-live-alert-open="${esc(first.id)}">Ver en el mapa</button><button class="btn ghost sm" type="button" data-live-alert-close>Cerrar</button>`;
+  document.body.append(alertBox);
+  if (emergencies.length) playAlertSound();
+}
+function clearLiveAlert() {
+  document.querySelector('.live-alert')?.remove();
+  unseenEmergencies = 0;
+  document.title = BASE_TITLE;
+}
+async function pollMuniReports() {
+  muniPollTimer = null;
+  if (!isStaff() || !routeFromLocation().startsWith('muni')) { stopMuniPolling(); return; }
+  if (document.visibilityState === 'visible') {
+    try {
+      const reports = await api('/api/reports');
+      if (!isStaff() || !routeFromLocation().startsWith('muni')) { stopMuniPolling(); return; }
+      if (!knownReportIds) knownReportIds = new Set(S.reports.map(r => r.id));
+      const fresh = reports.filter(r => !knownReportIds.has(r.id));
+      reports.forEach(r => knownReportIds.add(r.id));
+      const changed = reportsSignature(reports) !== reportsSignature(S.reports);
+      S.reports = reports;
+      if (fresh.length) showLiveAlert(fresh);
+      if (changed && !userIsBusy()) {
+        if (routeFromLocation() === 'muni/reportes') updateMuniReportRows();
+        else render(true);
+      }
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) { stopMuniPolling(); return; }
+      // Sin conexión momentánea: se reintenta en el próximo ciclo sin molestar.
+    }
+  }
+  scheduleMuniPoll();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && isStaff() && routeFromLocation().startsWith('muni') && !muniPollTimer) pollMuniReports();
+});
+
 function openReportMap(reportId) {
   const report = S.reports.find(item => String(item.id) === String(reportId));
   if (!report) return;
@@ -710,11 +915,24 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-export-reports]')) { exportMuniReports(); return; }
+  const liveOpen = t.closest('[data-live-alert-open]');
+  if (liveOpen) { clearLiveAlert(); openReportMap(liveOpen.dataset.liveAlertOpen); return; }
+  if (t.closest('[data-live-alert-close]')) { clearLiveAlert(); return; }
+  if (t.closest('#register-passkey')) { await registerPasskey(); return; }
+  if (t.closest('#passkey-login')) { await loginWithPasskey(); return; }
   if (t.closest('[data-totp-setup]')) {
     try {
       const setup = await api('/api/totp/setup');
+      if (setup.enabled) { S.user.totp_enabled = 1; localStorage.setItem('cs_user', JSON.stringify(S.user)); render(true); return; }
       const target = document.querySelector('#totp-setup');
-      if (target) { target.hidden = false; target.innerHTML = `<p class="hint">Escanea este QR con tu app autenticadora y escribe el código generado.</p><img class="totp-qr" src="${setup.qr_data_url}" alt="Código QR para configurar el autenticador"><label for="totp-code">Código de seis dígitos</label><input id="totp-code" inputmode="numeric" maxlength="6" placeholder="000000"><button class="btn pr" type="button" data-totp-enable>Activar autenticador</button>`; }
+      if (target) {
+        // El QR se genera aquí mismo: el secreto nunca sale del navegador hacia terceros.
+        let qrImage = '';
+        try { qrImage = `<img class="totp-qr" src="${esc(await totpQrDataUrl(setup.otpauth_uri))}" alt="Código QR para configurar el autenticador">`; }
+        catch { qrImage = '<p class="hint">No se pudo mostrar el código QR. Usa la clave de abajo.</p>'; }
+        target.hidden = false;
+        target.innerHTML = `<p class="hint">1. Escanea el código QR con tu app de autenticación.<br>2. Escribe el código de 6 dígitos que aparece en la app.</p>${qrImage}<p class="hint">¿No puedes escanear? Agrega esta clave en la app: <code>${esc(setup.secret)}</code></p><label for="totp-code">Código de 6 dígitos</label><input id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button class="btn pr" type="button" data-totp-enable>Activar</button>`;
+      }
     } catch (error) { toast(error.message); }
     return;
   }
@@ -736,10 +954,11 @@ document.addEventListener('click', async e => {
   const nextStep = t.closest('[data-report-next]');
   if (nextStep) {
     if (nextStep.dataset.reportNext === '2' && $('#cat')?.value === 'Otro' && !$('#customcat')?.value.trim()) {
-      toast('Escribe la categoría');
+      toast('Escribe qué está pasando');
       $('#customcat').focus();
       return;
     }
+    if (nextStep.dataset.reportNext === '3' && emergencyDescriptionMissing()) return;
     setReportStep(+nextStep.dataset.reportNext);
     return;
   }
@@ -784,7 +1003,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#usegps')) { useGps(); return; }
   const bl = t.closest('[data-block]');
   if (bl) {
-    try { await api(`/api/users/${bl.dataset.block}/block`, { method: 'POST', body: { email: S.user.email, blocked: +bl.dataset.to } }); toast('Usuario actualizado'); render(); } catch (err) { toast(err.message); }
+    try { await api(`/api/users/${bl.dataset.block}/block`, { method: 'POST', body: { email: S.user.email, blocked: +bl.dataset.to } }); toast(+bl.dataset.to ? 'Usuario bloqueado: ya no puede ver ni crear reportes' : 'Usuario desbloqueado'); render(); } catch (err) { toast(err.message); }
   }
 });
 document.addEventListener('change', async e => {
@@ -833,7 +1052,13 @@ document.addEventListener('change', async e => {
   }
   const sel = e.target.closest('[data-status]');
   if (!sel) return;
-  try { await api(`/api/reports/${sel.dataset.status}/status`, { method: 'POST', body: { email: S.user.email, status: sel.value } }); toast('Estado actualizado'); render(); } catch (err) { toast(err.message); }
+  try {
+    await api(`/api/reports/${sel.dataset.status}/status`, { method: 'POST', body: { email: S.user.email, status: sel.value } });
+    toast(sel.value === DISCARDED
+      ? 'Reporte descartado: ya no aparece en el mapa ni en las estadísticas. Para recuperarlo, cambia su estado.'
+      : 'Estado actualizado');
+    render();
+  } catch (err) { toast(err.message); }
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'muni-search') return;
@@ -846,7 +1071,7 @@ document.addEventListener('submit', async e => {
     const phone = $('#phone-number').value.trim();
     const action = e.submitter?.value;
     try {
-      const path = action === 'verify' ? '/api/phone/verify' : '/api/phone/send-code';
+      const path = action === 'verify' ? '/api/phone/verify' : '/api/phone/save';
       const body = action === 'verify' ? { phone_number: phone, code: $('#phone-code').value.trim() } : { phone_number: phone };
       const result = await api(path, { method: 'POST', body });
       if (S.user) { S.user.phone_number = result.phone_number || phone; S.user.phone_verified = action === 'verify' ? 1 : 0; localStorage.setItem('cs_user', JSON.stringify(S.user)); }
@@ -913,9 +1138,10 @@ document.addEventListener('submit', async e => {
     } catch (err) { toast(err.message); }
   }
   if (e.target.id === 'rform') {
-    if (!S.pick) { toast('Marca la ubicación en el mapa'); return; }
+    if (!S.pick) { toast('Falta marcar el lugar: toca el mapa o usa tu ubicación'); return; }
     const category = $('#cat').value === 'Otro' ? $('#customcat').value.trim() : $('#cat').value;
-    if (!category) { toast('Escribe la categoría'); return; }
+    if (!category) { toast('Escribe qué está pasando'); return; }
+    if (emergencyDescriptionMissing()) return;
     try {
       const service = S.type === 'em' ? $('#service').value : '';
       const report = { email: S.user.email, type: S.type, category, emergency_service: service, description: $('#desc').value, address: $('#addr').value, latitude: S.pick.lat, longitude: S.pick.lon };
