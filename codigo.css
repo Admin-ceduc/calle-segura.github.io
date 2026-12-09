@@ -300,6 +300,26 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .history-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
 .history-head h2{font-size:22px}
 .history-entries{max-height:65vh;overflow:auto}
+/* ---------- conversación del reporte ---------- */
+.messages-dialog{display:flex;flex-direction:column}
+.messages-dialog:not([open]){display:none}
+.msg-list{display:flex;flex-direction:column;gap:10px;min-height:120px;max-height:45vh;overflow:auto;margin:8px 0 14px;padding:4px 2px}
+.msg{max-width:85%;padding:10px 14px;border-radius:16px 16px 16px 4px;background:color-mix(in srgb,var(--mint) 60%,var(--surf));border:1px solid var(--line)}
+.msg.mine{align-self:flex-end;border-radius:16px 16px 4px 16px;background:color-mix(in srgb,var(--pr) 16%,var(--surf))}
+.msg small{display:block;margin-bottom:3px;color:var(--mute);font-size:12px}
+.msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-form textarea{width:100%;resize:vertical;min-height:72px}
+.msg-form .btn{margin-top:10px;width:100%}
+.msg-count{display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:4px;padding:0 6px;border-radius:99px;background:var(--pr);color:#fff;font-size:12px;font-weight:800}
+.msg-btn.waiting{border-color:var(--em);color:var(--em)}
+.msg-btn.waiting .msg-count{background:var(--em)}
+.row-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+td .row-actions{margin-top:0}
+.card .msg-btn{margin-top:10px}
+.my-reports{list-style:none;margin:0;padding:0}
+.my-reports li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.my-reports li:first-child{border-top:0}
+.my-reports small{display:block;color:var(--mute);margin:2px 0 6px}
 .history-entry{padding:12px 0;border-top:1px solid var(--line)}
 .history-entry>div{display:flex;justify-content:space-between;gap:12px}
 .history-entry small{color:var(--mute);text-align:right}

@@ -414,7 +414,7 @@ function vInicio() {
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
   const photo = r.has_photo && r.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${r.id}">📷 Ver foto</button>` : '';
-  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${photo}</div>`;
+  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${photo}${r.is_mine ? messagesButton(r, 'Conversación') : ''}</div>`;
 }
 function vMapa() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para ver el mapa</h2><p class="hint">Inicia sesión para ver los reportes de tu barrio y seguir los tuyos.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -642,7 +642,7 @@ function vPerfil() {
   const name = S.user.full_name ? personName(S.user) : S.user.email.split('@')[0];
   const notices = S.notifications.map(notification => `<article class="notice ${notification.is_read ? '' : 'unread'}">
     <p>${esc(notification.message)}</p><small>${ago(notification.created_at)} · Reporte #${notification.report_id}</small>
-    ${notification.is_read ? '' : `<button class="btn ghost sm" type="button" data-read-notification="${notification.id}">Marcar como leída</button>`}
+    <div class="row-actions">${notification.is_read ? '' : `<button class="btn ghost sm" type="button" data-read-notification="${notification.id}">Marcar como leída</button>`}<button class="btn ghost sm" type="button" data-messages="${notification.report_id}">💬 Ver conversación</button></div>
   </article>`).join('');
   const phone = S.user.phone_number || '';
   const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
@@ -651,6 +651,7 @@ function vPerfil() {
     <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
     <section class="box theme-box"><h3>Apariencia</h3><p class="hint">Elige cómo se ve Calle Segura en este dispositivo.</p><div class="seg" role="group" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => `<button type="button" data-theme-set="${value}" class="${themePref() === value ? 'on' : ''}" aria-pressed="${themePref() === value}">${text}</button>`).join('')}</div></section>
+    ${isStaff() ? '' : `<section class="box notification-list"><h3>Mis reportes</h3>${myReportsHtml()}</section>`}
     <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>
     ${isStaff() ? '' : `<section class="box danger-box"><h3>Eliminar mi cuenta</h3><p class="hint">Se borran para siempre tu cuenta, todos tus reportes con sus fotos y tus avisos. No se puede deshacer.</p><form id="delete-account-form"><label for="delete-confirm">Escribe <b>ELIMINAR</b> para confirmar</label><input id="delete-confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="btn danger" type="submit">Eliminar mi cuenta</button></form></section>`}`;
 }
@@ -858,7 +859,7 @@ function muniReportRows() {
       <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
       <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
-      <td><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button></td>
+      <td><div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}</div></td>
     </tr>`;
   }).join('') || '<tr><td colspan="10" class="hint">No hay reportes que coincidan con estos filtros.</td></tr>';
 }
@@ -943,6 +944,59 @@ async function showReportHistory(reportId) {
   } catch (error) {
     toast(error.message);
   }
+}
+// Conversación privada del reporte entre su autor y el personal municipal.
+function messagesButton(report, label = 'Mensajes') {
+  const count = report.message_count || 0;
+  const waiting = isStaff() && count > 0 && report.last_message_from_staff === 0;
+  return `<button class="btn ghost sm msg-btn ${waiting ? 'waiting' : ''}" type="button" data-messages="${report.id}"${waiting ? ' title="El vecino espera respuesta"' : ''}>💬 ${label}${count ? ` <span class="msg-count">${count}</span>` : ''}</button>`;
+}
+function messageListHtml(messages) {
+  return messages.map(m => `<article class="msg ${m.mine ? 'mine' : ''} ${m.from_staff ? 'staff' : ''}"><small>${esc(m.author)} · ${ago(m.created_at)}</small><p>${esc(m.body)}</p></article>`).join('')
+    || `<p class="hint">${isStaff() ? 'Aún no hay mensajes. Escríbele al vecino si necesitas más datos o para contarle cómo va.' : 'Aún no hay mensajes. Puedes escribirle a la municipalidad para agregar datos o preguntar por tu reporte.'}</p>`;
+}
+async function showReportMessages(reportId) {
+  let messages;
+  try { messages = await api(`/api/reports/${reportId}/messages`); } catch (error) { toast(error.message); return; }
+  const report = S.reports.find(r => String(r.id) === String(reportId));
+  const dialog = document.createElement('dialog');
+  dialog.className = 'history-dialog messages-dialog';
+  dialog.innerHTML = `<div class="history-head"><h2>Conversación · reporte #${esc(reportId)}</h2><button class="btn ghost sm" type="button" data-close-history>Cerrar</button></div>
+    ${report ? `<p class="hint">${esc(report.category)} · ${esc(report.status)}</p>` : ''}
+    <div class="msg-list" aria-live="polite">${messageListHtml(messages)}</div>
+    <form class="msg-form"><label for="msg-body">${isStaff() ? 'Mensaje para el vecino' : 'Mensaje para la municipalidad'}</label><textarea id="msg-body" rows="3" maxlength="1000" required placeholder="Escribe tu mensaje"></textarea><button class="btn pr" type="submit">Enviar</button></form>`;
+  const list = dialog.querySelector('.msg-list');
+  const scrollDown = () => { list.scrollTop = list.scrollHeight; };
+  let changed = false;
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog || event.target.closest('[data-close-history]')) dialog.close();
+  });
+  dialog.querySelector('.msg-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const textarea = dialog.querySelector('#msg-body');
+    const button = event.target.querySelector('button');
+    const body = textarea.value.trim();
+    if (!body) return;
+    button.disabled = true;
+    try {
+      await api(`/api/reports/${reportId}/messages`, { method: 'POST', body: { body } });
+      textarea.value = '';
+      changed = true;
+      list.innerHTML = messageListHtml(await api(`/api/reports/${reportId}/messages`));
+      scrollDown();
+    } catch (error) { toast(error.message); }
+    button.disabled = false;
+  });
+  dialog.addEventListener('close', () => { dialog.remove(); if (changed) render(); }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  scrollDown();
+}
+function myReportsHtml() {
+  const mine = S.reports.filter(r => r.is_mine);
+  if (!mine.length) return '<p class="hint">Todavía no has hecho reportes. Cuando hagas uno, aquí verás cómo avanza y podrás conversar con la municipalidad.</p>';
+  return `<ul class="my-reports">${mine.map(r => `<li><div><b>${esc(r.category)}</b><small>#${r.id} · ${ago(r.created_at)}</small><div>${tag(r)}</div></div>${messagesButton(r, r.message_count && r.last_message_from_staff ? 'Te respondieron' : 'Conversación')}</li>`).join('')}</ul>`;
 }
 function mUsuarios() {
   return `<h2>Usuarios</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Correo</th><th>Rol</th><th>Reportes</th><th></th></tr></thead><tbody>
@@ -1498,6 +1552,8 @@ document.addEventListener('click', async e => {
   if (backStep) { setReportStep(+backStep.dataset.reportBack); return; }
   const photoButton = t.closest('[data-view-photo]');
   if (photoButton) { await showReportPhoto(photoButton); return; }
+  const messagesTrigger = t.closest('[data-messages]');
+  if (messagesTrigger) { await showReportMessages(messagesTrigger.dataset.messages); return; }
   const historyButton = t.closest('[data-history]');
   if (historyButton) { await showReportHistory(historyButton.dataset.history); return; }
   const readButton = t.closest('[data-read-notification]');
