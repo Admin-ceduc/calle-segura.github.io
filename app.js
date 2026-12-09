@@ -451,7 +451,7 @@ function vReportar() {
     <label for="desc" id="desc-label">Descripción (opcional)</label><textarea id="desc" maxlength="1000" aria-describedby="desc-hint" placeholder="Qué ves, desde cuándo, si hay personas en riesgo">${esc(f.desc || '')}</textarea><small class="hint" id="desc-hint" hidden>Obligatoria en emergencias: con una frase basta, por ejemplo «Choque de dos autos, hay un herido».</small>
     <label for="addr">Dirección o referencia (opcional)</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
     <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> <span>Compartir mi ubicación en vivo mientras esta página siga abierta, para que puedan ubicarte.</span></label>
-    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP, hasta 5 MB.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
+    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP. La achicamos antes de enviarla para que suba rápido.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
     <button class="btn full report-submit report-submit-desktop ${S.type}" style="margin-top:18px" type="submit">Enviar reporte</button></form>
@@ -483,6 +483,27 @@ function clearReportPhoto() {
   if (preview) { preview.removeAttribute('src'); preview.hidden = true; }
   const previewWrap = $('#photo-preview-wrap');
   if (previewWrap) previewWrap.hidden = true;
+}
+// Achica la foto (máx. 1600 px) y la vuelve a codificar como JPEG: pesa mucho menos
+// con poca señal y pierde los metadatos EXIF (incluida la ubicación GPS de la cámara).
+async function shrinkPhoto(file) {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    if (!blob) return file;
+    return new File([blob], (file.name || 'foto').replace(/\.[^.]*$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
 }
 function setReportPhotoVisibility() {
   const field = $('#photo-field');
@@ -636,15 +657,16 @@ function vPrivacidad() {
   const contact = '<span data-privacy-contact>el correo desde el que te llegan los códigos de Calle Segura</span>';
   return `<article class="box privacy">
     <h2>Política de <em>privacidad</em></h2>
-    <p class="hint">Versión del 8 de diciembre de 2026</p>
+    <p class="hint">Versión del 9 de diciembre de 2026</p>
     <h3>Quiénes somos</h3>
     <p>Calle Segura es un proyecto académico desarrollado por estudiantes de CEDUC en Lebu. Somos responsables de los datos que guardas en la aplicación. No somos un servicio de emergencias: los reportes no reemplazan una llamada a Carabineros, Bomberos o Ambulancia.</p>
     <h3>Qué datos guardamos</h3>
     <ul>
       <li><b>Tu cuenta:</b> nombre, correo, teléfono (si lo das) y contraseña. La contraseña se guarda cifrada y nadie puede leerla.</li>
-      <li><b>Tus reportes:</b> tipo y categoría, descripción, foto (si la adjuntas), ubicación y dirección, fecha y hora, y los cambios de estado.</li>
+      <li><b>Tus reportes:</b> tipo y categoría, descripción, foto (si la adjuntas), ubicación y dirección, fecha y hora, y los cambios de estado. Antes de enviar la foto, la aplicación la achica y le quita los datos ocultos que trae, como la ubicación GPS de la cámara.</li>
       <li><b>Seguridad:</b> sesiones abiertas, códigos temporales enviados por correo, y si los activas, la verificación en dos pasos y el ingreso con huella o rostro. Tu huella o tu cara <b>nunca salen de tu teléfono</b>: solo recibimos una llave que confirma que fuiste tú.</li>
-      <li><b>Avisos:</b> si el personal municipal activa las notificaciones, guardamos la dirección técnica de su navegador para enviárselas.</li>
+      <li><b>Avisos:</b> si activas las notificaciones, guardamos la dirección técnica de tu navegador para enviártelas. Puedes desactivarlas cuando quieras en tu perfil.</li>
+      <li><b>En tu propio teléfono:</b> si envías un reporte sin señal, queda guardado solo en tu teléfono hasta que vuelva la conexión, y entonces se envía y se borra de ahí.</li>
     </ul>
     <h3>Para qué los usamos</h3>
     <ul>
@@ -666,7 +688,7 @@ function vPrivacidad() {
       <li><b>GitHub Pages</b> (EE.&nbsp;UU.): publica la página.</li>
       <li><b>OpenStreetMap</b>: dibuja el mapa; tu navegador le pide las imágenes del mapa.</li>
       <li><b>Google Fonts, unpkg y cdnjs</b>: tipografías y componentes de la página.</li>
-      <li><b>El proveedor de correo</b> que envía los códigos, y el servicio de notificaciones de tu navegador (por ejemplo Google en Chrome) para los avisos al personal.</li>
+      <li><b>El proveedor de correo</b> que envía los códigos, y el servicio de notificaciones de tu navegador (por ejemplo Google en Chrome) para los avisos.</li>
     </ul>
     <p>Estos servicios pueden ver datos técnicos de la conexión, como tu dirección IP. Los datos de tu cuenta y tus reportes solo quedan en nuestro servidor.</p>
     <h3>Cuánto tiempo los guardamos</h3>
@@ -1516,15 +1538,17 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'report-photo') {
     const file = e.target.files?.[0];
     if (!file) { clearReportPhoto(); return; }
-    if (file.size > 5 * 1024 * 1024) { clearReportPhoto(); toast('La foto no debe superar 5 MB'); return; }
+    if (file.size > 40 * 1024 * 1024) { clearReportPhoto(); toast('La foto es demasiado grande'); return; }
     if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       clearReportPhoto();
       toast('Usa una foto JPG, PNG o WebP');
       return;
     }
-    S.photo = file;
+    const small = await shrinkPhoto(file);
+    if (small.size > 5 * 1024 * 1024) { clearReportPhoto(); toast('La foto no debe superar 5 MB'); return; }
+    S.photo = small;
     if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    photoPreviewUrl = URL.createObjectURL(file);
+    photoPreviewUrl = URL.createObjectURL(small);
     $('#photo-preview').src = photoPreviewUrl;
     $('#photo-preview-wrap').hidden = false;
     return;
