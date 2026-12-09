@@ -330,6 +330,7 @@ const icons = {
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  finger: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4M14 13.12c0 2.38 0 6.38-1 8.88M17.29 21.02c.12-.6.43-2.3.5-3.02M2 12a10 10 0 0 1 18-6M2 16h.01M21.8 16c.2-2 .131-5.354 0-6M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2M8.65 22c.21-.66.45-1.32.57-2M9 6.8a6 6 0 0 1 9 5.2v2"/>',
   face: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -395,7 +396,7 @@ function stats(list) {
   return `<div class="stats"><div class="dk"><b>${list.length}</b><span>Reportes</span></div><div><b>${n(r => r.type === 'em')}</b><span>Emergencias</span></div><div><b>${n(r => r.type === 'pr')}</b><span>Problemas</span></div><div><b>${n(r => r.status === 'Resuelto')}</b><span>Resueltos</span></div></div>`;
 }
 function vInicio() {
-  const passkeyAction = S.user ? `<button class="btn ghost" type="button" id="register-passkey">${ico('face')} Activar ingreso con huella o rostro</button>` : '';
+  const passkeyAction = S.user ? `<button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button>` : '';
   const welcomePanel = S.user
     ? `<div class="herocard">${mapHTML('all')}</div>`
     : `<div class="hero-access box"><div class="access-icon">⌖</div><h3>Ingresa para continuar</h3><p>Para ver el mapa y reportar una situación necesitas iniciar sesión.</p><a class="btn pr full" href="#/ingresar">Ingresar</a><small>¿Primera vez? <a href="#/registrar">Crea una cuenta</a></small></div>`;
@@ -630,7 +631,7 @@ function vLogin() {
     <label for="em">Correo</label><input id="em" type="email" autocomplete="email" placeholder="vecina@correo.cl" required>
     <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
     <button class="btn full" style="margin-top:18px" type="submit">Ingresar</button>
-    <button class="btn full ghost biometric" type="button" id="passkey-login">${ico('face')} Ingresar con huella o rostro</button>
+    <button class="btn full ghost biometric" type="button" id="passkey-login">${ico('finger')} Ingresar con huella</button>
     <a class="btn full ghost" href="#/ingresar-codigo" data-code-login-start>${ico('mail')} Ingresar con código por correo</a>
     <p class="hint" style="margin-top:12px">¿No tienes cuenta? <a href="#/registrar">Crear una cuenta</a></p>
     <p class="hint">Personal municipal: ingresa con las credenciales asignadas.</p></form>`;
@@ -647,6 +648,7 @@ function vPerfil() {
   const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
   return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
     <section class="box phone-verification"><h3>Teléfono de contacto</h3><p class="hint">Guarda un número para que puedan contactarte por tus reportes. No enviamos SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><div class="phone-status">${phoneStatus}</div><button class="btn pr" type="submit" name="action" value="send">Guardar teléfono</button></form></section>
+    <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
     <section class="box theme-box"><h3>Apariencia</h3><p class="hint">Elige cómo se ve Calle Segura en este dispositivo.</p><div class="seg" role="group" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => `<button type="button" data-theme-set="${value}" class="${themePref() === value ? 'on' : ''}" aria-pressed="${themePref() === value}">${text}</button>`).join('')}</div></section>
     <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>`;
@@ -664,7 +666,7 @@ function vPrivacidad() {
     <ul>
       <li><b>Tu cuenta:</b> nombre, correo, teléfono (si lo das) y contraseña. La contraseña se guarda cifrada y nadie puede leerla.</li>
       <li><b>Tus reportes:</b> tipo y categoría, descripción, foto (si la adjuntas), ubicación y dirección, fecha y hora, y los cambios de estado. Antes de enviar la foto, la aplicación la achica y le quita los datos ocultos que trae, como la ubicación GPS de la cámara.</li>
-      <li><b>Seguridad:</b> sesiones abiertas, códigos temporales enviados por correo, y si los activas, la verificación en dos pasos y el ingreso con huella o rostro. Tu huella o tu cara <b>nunca salen de tu teléfono</b>: solo recibimos una llave que confirma que fuiste tú.</li>
+      <li><b>Seguridad:</b> sesiones abiertas, códigos temporales enviados por correo, y si los activas, la verificación en dos pasos y el ingreso con huella. Tu huella <b>nunca sale de tu teléfono</b>: solo recibimos una llave que confirma que fuiste tú.</li>
       <li><b>Avisos:</b> si activas las notificaciones, guardamos la dirección técnica de tu navegador para enviártelas. Puedes desactivarlas cuando quieras en tu perfil.</li>
       <li><b>En tu propio teléfono:</b> si envías un reporte sin señal, queda guardado solo en tu teléfono hasta que vuelva la conexión, y entonces se envía y se borra de ahí.</li>
     </ul>
@@ -1083,7 +1085,7 @@ async function render(skipData = false) {
   if (route === 'privacidad') fillPrivacyContact();
   addPasswordToggles();
   initMaps();
-  document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => { button.hidden = !window.PublicKeyCredential; });
+  document.querySelectorAll('#passkey-login, #register-passkey, #passkey-box').forEach(button => { button.hidden = !window.PublicKeyCredential; });
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
   if (S.user && !skipData) {
