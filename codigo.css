@@ -106,7 +106,7 @@ main>*:nth-child(n+4),.mmain>*:nth-child(n+4){animation-delay:.2s}
 .stats div:first-child b,.stats .dk b{color:#fff}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px;counter-reset:s}
 .steps p,.steps .box p{margin-top:4px;color:var(--mute)}
-.steps .n,.steps .box:not(:has(.n))::before{display:grid;place-items:center;width:34px;height:34px;margin-bottom:10px;border-radius:50%;background:var(--mint);color:var(--g);font-weight:800}
+.steps .n,.steps .box:not(:has(.n))::before{display:grid;place-items:center;width:34px;height:34px;margin-bottom:10px;border-radius:50%;background:var(--mint);color:var(--ink);font-weight:800}
 .steps .box:not(:has(.n))::before{counter-increment:s;content:counter(s)}
 .card{border-radius:20px;padding:14px 16px;margin-bottom:10px;box-shadow:var(--sh);transition:transform .15s}
 .card:hover{transform:translateY(-2px)}
@@ -211,7 +211,7 @@ footer{padding:22px;text-align:center;font-size:14px;color:var(--mute)}
 .side .sub{padding:0 10px 18px;font-size:13px;color:#B7C8E8}
 .side a{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;border-radius:99px;color:#D6E2FA;text-decoration:none;font-weight:600;transition:.15s}
 .side a:hover{background:rgba(255,255,255,.09);color:#fff}
-.side a.on{background:var(--mint);color:var(--g)}
+.side a.on{background:var(--mint);color:var(--ink)}
 .side .who{margin-top:auto;padding:14px 10px 0;border-top:1px solid rgba(255,255,255,.14);font-size:13px;color:#B7C8E8}
 .side .who a{display:inline;padding:6px 0;color:#fff}
 :root:has(.demo) .side,:root:has(.demo) .rail{height:calc(100vh - 84px)}
@@ -220,7 +220,7 @@ footer{padding:22px;text-align:center;font-size:14px;color:var(--mute)}
 .rail .lg img{width:38px;height:38px;object-fit:cover;object-position:top;border-radius:8px;background:#fff;image-rendering:auto;-ms-interpolation-mode:bicubic;transform:translateZ(0)}
 .rail a:not(.lg){position:relative;display:flex;align-items:center;justify-content:center;gap:8px;width:auto;height:44px;padding:0 14px;border-radius:12px;color:#D6E2FA;text-decoration:none;font-weight:600;white-space:nowrap;transition:.15s}
 .rail a:not(.lg):hover{background:rgba(255,255,255,.1);color:#fff}
-.rail a:not(.lg).on{background:var(--mint);color:var(--g)}
+.rail a:not(.lg).on{background:var(--mint);color:var(--ink)}
 .rail a svg{width:21px;height:21px;flex:none}.rail .out{margin-left:8px}
 .rail .badge{position:static;font-size:11px;padding:0 6px}
 .badge{background:var(--em);color:#fff;border-radius:99px;font-size:12px;font-weight:700;padding:0 8px}
