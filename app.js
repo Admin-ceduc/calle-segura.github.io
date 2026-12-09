@@ -331,7 +331,9 @@ const icons = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   face: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
-  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>'
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/>'
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 
@@ -448,7 +450,7 @@ function vReportar() {
     <section class="report-step" data-step="2" aria-label="Detalles del reporte">
     <label for="desc" id="desc-label">Descripción (opcional)</label><textarea id="desc" maxlength="1000" aria-describedby="desc-hint" placeholder="Qué ves, desde cuándo, si hay personas en riesgo">${esc(f.desc || '')}</textarea><small class="hint" id="desc-hint" hidden>Obligatoria en emergencias: con una frase basta, por ejemplo «Choque de dos autos, hay un herido».</small>
     <label for="addr">Dirección o referencia (opcional)</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
-    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> Compartir mi ubicación en vivo mientras esta página siga abierta (solo en reportes de robo o asalto).</label>
+    <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> <span>Compartir mi ubicación en vivo mientras esta página siga abierta, para que puedan ubicarte.</span></label>
     <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP, hasta 5 MB.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
@@ -463,6 +465,13 @@ function setCustomCategory() {
   input.hidden = !custom;
   input.required = custom;
   if (!custom) input.value = '';
+  // La ubicación en vivo solo existe para robos o asaltos: en lo demás no se muestra.
+  const track = $('#track-location');
+  if (track) {
+    const show = S.type === 'em' && select.value === 'Robo o asalto';
+    track.closest('label').hidden = !show;
+    if (!show) track.checked = false;
+  }
 }
 function clearReportPhoto() {
   S.photo = null;
@@ -735,7 +744,46 @@ function mResumen() {
     <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
     <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día: no hay reportes abiertos.</p>'}</div></div>
     <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>
+    ${muniStatsHtml(S.reports)}
     <div class="box" style="margin-top:16px"><h3>Respaldo de datos</h3><p class="hint">El servidor guarda una copia automática cada día (últimos 30 días). Descarga una copia de vez en cuando y guárdala en otro lugar (computador, Drive) por si el servidor falla.</p><button class="btn ghost sm" type="button" data-backup-download>⬇️ Descargar respaldo</button></div>`;
+}
+// Botón para ver la contraseña escrita (en el celular es fácil equivocarse).
+function addPasswordToggles() {
+  document.querySelectorAll('input[type="password"]:not([data-pw-ready])').forEach(input => {
+    input.dataset.pwReady = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'pw-wrap';
+    input.before(wrap);
+    wrap.append(input);
+    wrap.insertAdjacentHTML('beforeend', `<button type="button" class="pw-toggle" data-pw-toggle aria-label="Mostrar contraseña" title="Mostrar contraseña">${ico('eye')}</button>`);
+  });
+}
+// Estadísticas para la municipalidad, calculadas con los reportes ya cargados.
+const reportDate = value => new Date(String(value || '').replace(' ', 'T') + (/[zZ+]/.test(String(value).slice(10)) ? '' : 'Z'));
+function muniStatsHtml(reports) {
+  if (!reports.length) return '';
+  const now = new Date();
+  const months = Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 5 + i, 1));
+  const monthKey = d => `${d.getFullYear()}-${d.getMonth()}`;
+  const perMonth = months.map(m => ({
+    label: m.toLocaleDateString('es-CL', { month: 'short' }).replace('.', ''),
+    em: reports.filter(r => r.type === 'em' && monthKey(reportDate(r.created_at)) === monthKey(m)).length,
+    total: reports.filter(r => monthKey(reportDate(r.created_at)) === monthKey(m)).length
+  }));
+  const maxMonth = Math.max(1, ...perMonth.map(m => m.total));
+  const counts = {};
+  reports.forEach(r => { counts[r.category] = (counts[r.category] || 0) + 1; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const resolved = reports.filter(r => r.status === 'Resuelto' && r.updated_at);
+  const hours = resolved.map(r => (reportDate(r.updated_at) - reportDate(r.created_at)) / 36e5).filter(h => h >= 0);
+  const avg = hours.length ? hours.reduce((a, b) => a + b, 0) / hours.length : null;
+  const avgText = avg === null ? 'Sin reportes resueltos todavía'
+    : avg < 1 ? 'Menos de 1 hora' : avg < 48 ? `${Math.round(avg)} horas` : `${Math.round(avg / 24)} días`;
+  const resolvedPct = Math.round(reports.filter(r => r.status === 'Resuelto').length / reports.length * 100);
+  return `<div class="box muni-stats" style="margin-top:16px"><h3>Estadísticas</h3>
+    <div class="stat-kpis"><div><b>${avgText}</b><span>Tiempo promedio hasta resolver (aprox.)</span></div><div><b>${resolvedPct}%</b><span>De los reportes ya están resueltos</span></div></div>
+    <div class="grid2"><div><h4>Reportes por mes</h4><div class="bars">${perMonth.map(m => `<div title="${m.em} emergencias"><b>${m.total}</b><i style="height:${m.total / maxMonth * 100}%"></i>${m.label}</div>`).join('')}</div></div>
+    <div><h4>Lo más reportado</h4><ol class="hbars">${top.map(([name, n]) => `<li><span>${esc(name)}</span><b>${n}</b><i style="width:${n / top[0][1] * 100}%"></i></li>`).join('')}</ol></div></div></div>`;
 }
 async function downloadBackup(button) {
   button.disabled = true;
@@ -1011,6 +1059,7 @@ async function render(skipData = false) {
   }
   if (route === 'perfil') { mountTotpPanel(); refreshPushState(); }
   if (route === 'privacidad') fillPrivacyContact();
+  addPasswordToggles();
   initMaps();
   document.querySelectorAll('#passkey-login, #register-passkey').forEach(button => { button.hidden = !window.PublicKeyCredential; });
   if (route !== lastRoute) window.scrollTo(0, 0);
@@ -1157,6 +1206,8 @@ let pushState = 'checking', pushSynced = false;
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 // Dentro de la app Android (WebView) no hay push web: la app revisa los avisos por su cuenta.
 const inAndroidApp = /; wv\)/.test(navigator.userAgent);
+// Los estilos propios de la app (barra inferior, etc.) viven en codigo.css bajo .in-app.
+if (inAndroidApp) document.documentElement.classList.add('in-app');
 function pushPanelHtml() {
   const staff = isStaff();
   const title = '<h3>Avisos en este dispositivo</h3>';
@@ -1313,6 +1364,17 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-outbox-retry]')) { await flushOutbox({ manual: true }); return; }
+  const pwToggle = t.closest('[data-pw-toggle]');
+  if (pwToggle) {
+    const input = pwToggle.parentElement.querySelector('input');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    const label = show ? 'Ocultar contraseña' : 'Mostrar contraseña';
+    pwToggle.setAttribute('aria-label', label);
+    pwToggle.title = label;
+    pwToggle.innerHTML = ico(show ? 'eyeOff' : 'eye');
+    return;
+  }
   if (t.closest('[data-theme-toggle]')) { applyTheme(effectiveTheme() === 'dark' ? 'light' : 'dark'); return; }
   const themeSet = t.closest('[data-theme-set]');
   if (themeSet) { applyTheme(themeSet.dataset.themeSet); return; }

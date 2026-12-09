@@ -423,3 +423,59 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .rail .out{grid-column:6;grid-row:2}
 }
 .outbox-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--pr) 45%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--pr) 10%,var(--surf));font-size:15px}.outbox-banner .btn{flex:none}
+
+/* ---------- casilla de ubicación en vivo ---------- */
+.report-track-label{display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-weight:600;cursor:pointer}
+.report-track-label input{width:22px;height:22px;flex:none;margin:1px 0 0}
+
+/* ---------- dentro de la app Android (html.in-app) ----------
+   Antes la app inyectaba estos estilos; ahora viven aquí para respetar el tema
+   y la posición horizontal. La especificidad (html.in-app …) también gana a lo
+   que inyecta la app 1.0.1 todavía instalada en algunos teléfonos. */
+@media(max-width:860px){
+  html.in-app header:not(.rail) .bar{display:flex!important;align-items:center;min-height:56px;padding:8px 14px!important;gap:8px}
+  html.in-app header:not(.rail) .bar nav{position:fixed!important;left:12px!important;right:12px!important;top:auto!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;z-index:100!important;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important;margin:0!important;padding:6px!important;border:1px solid rgba(255,255,255,.16)!important;border-radius:18px!important;background:color-mix(in srgb,var(--g) 97%,transparent)!important;box-shadow:0 10px 28px rgba(9,26,66,.28)!important;backdrop-filter:blur(14px)}
+  html.in-app header:not(.rail) .bar nav a{display:flex!important;align-items:center;justify-content:center;min-height:48px!important;padding:8px 5px!important;border-radius:12px!important;color:#DCE9FF!important;font-size:14px!important;white-space:nowrap}
+  html.in-app header:not(.rail) .bar nav a.on{background:#fff!important;color:#122B68!important}
+  html.in-app main{padding:20px 16px calc(112px + env(safe-area-inset-bottom,0px))!important}
+  html.in-app body:has(.auth) header:not(.rail) .bar nav{display:none!important}
+  html.in-app body:has(.auth) main{padding-bottom:24px!important}
+  /* La app 1.0.1 pintaba estas tarjetas siempre blancas: que sigan el tema. */
+  html.in-app .auth.box{background:var(--surf)!important;color:var(--ink)!important;border-color:var(--line)!important;padding:26px 20px 24px!important;box-shadow:var(--sh-lg)!important}
+  html.in-app .auth-brand{margin:0 0 18px!important;padding:0!important;background:none!important}
+  html.in-app .auth-brand img{width:56px!important;height:56px!important;padding:0;background:none;box-shadow:none}
+  html.in-app .auth-brand span,html.in-app .auth .hint{color:var(--mute)!important}
+  html.in-app .auth h2,html.in-app .auth label{color:var(--ink)!important}
+  html.in-app .auth input{background:color-mix(in srgb,var(--bg) 70%,var(--surf))!important;border-color:var(--line)!important;color:var(--ink)!important}
+  html.in-app .auth .btn.full:not(.logout):not(.ghost){background:var(--pr)!important;color:#fff!important}
+  html.in-app .auth .btn.full.ghost{background:transparent!important;color:var(--ink)!important;border:1px solid var(--line)!important;box-shadow:none!important}
+  html.in-app .hero .hero-access{background:linear-gradient(145deg,var(--surf),color-mix(in srgb,var(--mint) 55%,var(--surf)))!important}
+  html.in-app .hero .hero-access h3{color:var(--ink)!important}
+  html.in-app .hero .hero-access p,html.in-app .hero .hero-access small{color:var(--mute)!important}
+}
+/* Teléfono en horizontal: la barra flotante tapaba media pantalla; va arriba y compacta. */
+@media(orientation:landscape) and (max-height:520px){
+  html.in-app header:not(.rail) .bar nav{position:static!important;display:flex!important;margin:0 0 0 auto!important;padding:3px!important;border:0!important;background:rgba(255,255,255,.08)!important;box-shadow:none!important;backdrop-filter:none}
+  html.in-app header:not(.rail) .bar nav a{min-height:38px!important;padding:6px 14px!important}
+  html.in-app header:not(.rail) .bar .logo{margin-right:0}
+  html.in-app main{padding-bottom:28px!important}
+}
+/* ---------- ver contraseña ---------- */
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:52px}
+.pw-toggle{position:absolute;top:50%;right:6px;transform:translateY(-50%);display:grid;place-items:center;width:42px;height:42px;padding:0;border:0;border-radius:10px;background:none;color:var(--mute);cursor:pointer}
+.pw-toggle:hover{color:var(--ink);background:color-mix(in srgb,var(--g2) 10%,transparent)}
+.pw-toggle svg{width:22px;height:22px}
+
+/* ---------- estadísticas municipales ---------- */
+.muni-stats h4{margin:14px 0 4px;font-size:15px;color:var(--mute)}
+.stat-kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 4px}
+.stat-kpis div{padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--mint) 45%,transparent)}
+.stat-kpis b{display:block;font-size:22px;letter-spacing:-.02em}
+.stat-kpis span{font-size:13px;color:var(--mute)}
+.hbars{display:grid;gap:10px;margin:10px 0 0;padding:0;list-style:none}
+.hbars li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:14px}
+.hbars span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbars b{font-variant-numeric:tabular-nums}
+.hbars i{grid-column:1/-1;display:block;height:8px;min-width:8px;border-radius:99px;background:linear-gradient(90deg,var(--g2),var(--pr))}
+@media(max-width:860px){.stat-kpis{grid-template-columns:1fr}}.muni-stats .bars div i{background:linear-gradient(var(--g2),var(--g))}

@@ -1,11 +1,11 @@
-const CACHE_NAME = 'calle-segura-v48';
+const CACHE_NAME = 'calle-segura-v49';
 const APP_BASE = self.registration.scope;
 const appAsset = path => new URL(path, APP_BASE).href;
 const APP_SHELL = [
   appAsset(''),
   appAsset('index.html'),
-  appAsset('codigo.css?v=26'),
-  appAsset('app.js?v=46'),
+  appAsset('codigo.css?v=27'),
+  appAsset('app.js?v=47'),
   appAsset('logo-calle-segura.png'),
   appAsset('logo-mark.svg?v=2'),
   appAsset('manifest.webmanifest')
