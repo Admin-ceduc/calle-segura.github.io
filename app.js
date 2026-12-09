@@ -651,7 +651,8 @@ function vPerfil() {
     <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
     <section class="box theme-box"><h3>Apariencia</h3><p class="hint">Elige cómo se ve Calle Segura en este dispositivo.</p><div class="seg" role="group" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => `<button type="button" data-theme-set="${value}" class="${themePref() === value ? 'on' : ''}" aria-pressed="${themePref() === value}">${text}</button>`).join('')}</div></section>
-    <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>`;
+    <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>
+    ${isStaff() ? '' : `<section class="box danger-box"><h3>Eliminar mi cuenta</h3><p class="hint">Se borran para siempre tu cuenta, todos tus reportes con sus fotos y tus avisos. No se puede deshacer.</p><form id="delete-account-form"><label for="delete-confirm">Escribe <b>ELIMINAR</b> para confirmar</label><input id="delete-confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="btn danger" type="submit">Eliminar mi cuenta</button></form></section>`}`;
 }
 // Política de privacidad (Ley 19.628 y Ley 21.719). Si cambia lo que se guarda o
 // con quién se comparte, actualiza este texto y PRIVACY_VERSION en app.py.
@@ -700,7 +701,7 @@ function vPrivacidad() {
       <li>Hacemos una copia de respaldo diaria, que se borra sola a los 30 días.</li>
     </ul>
     <h3>Tus derechos</h3>
-    <p>Puedes pedir <b>ver, corregir o borrar</b> tus datos, u <b>oponerte</b> a que los usemos, escribiendo a ${contact} desde el correo de tu cuenta. Te responderemos dentro de 15 días hábiles. Tu nombre y tu teléfono también los puedes cambiar tú en Perfil.</p>
+    <p>Puedes pedir <b>ver, corregir o borrar</b> tus datos, u <b>oponerte</b> a que los usemos, escribiendo a ${contact} desde el correo de tu cuenta. Te responderemos dentro de 15 días hábiles. Tu nombre y tu teléfono también los puedes cambiar tú en Perfil, y en Perfil → <b>Eliminar mi cuenta</b> puedes borrar al instante tu cuenta con todos tus reportes y fotos.</p>
     <h3>Seguridad</h3>
     <p>Usamos conexión cifrada (HTTPS), guardamos las contraseñas cifradas, limitamos los intentos de ingreso y ofrecemos verificación en dos pasos. Si detectamos un problema de seguridad que afecte tus datos, te avisaremos por correo.</p>
     <h3>Cambios</h3>
@@ -1603,6 +1604,22 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'delete-account-form') {
+    const confirmText = $('#delete-confirm').value.trim().toUpperCase();
+    if (confirmText !== 'ELIMINAR') { toast('Escribe ELIMINAR para confirmar'); return; }
+    const button = e.target.querySelector('button');
+    button.disabled = true;
+    try {
+      await api('/api/account/delete', { method: 'POST', body: { confirm: confirmText } });
+    } catch (error) { button.disabled = false; toast(error.message); return; }
+    try { await disablePush({ silent: true }); } catch {}
+    for (const item of myOutbox()) { try { await removeFromOutbox(item.client_id); } catch {} }
+    pushSynced = false; pushState = 'checking';
+    S.user = null; S.reports = []; S.users = []; S.notifications = []; localStorage.removeItem('cs_user');
+    history.replaceState({}, '', '#/'); await render();
+    toast('Tu cuenta y tus reportes fueron eliminados');
+    return;
+  }
   if (e.target.id === 'phone-form') {
     const phone = $('#phone-number').value.trim();
     const action = e.submitter?.value;
