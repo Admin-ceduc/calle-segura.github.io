@@ -1238,6 +1238,7 @@ function pushPanelHtml() {
   const what = staff ? 'de cada reporte nuevo' : 'cuando cambie el estado de tus reportes';
   if (pushState === 'unsupported') {
     if (inAndroidApp && !staff) return `${title}<p class="hint">✅ En la app los avisos de tus reportes llegan solos (pueden tardar unos 15 minutos).</p>`;
+    if (inAndroidApp) return `${title}<p class="hint">La app no avisa de reportes nuevos al personal. Para recibir esos avisos al instante, abre <b>proyectocallesegura.cl</b> en Chrome, ingresa y activa los avisos ahí.</p>`;
     return `${title}<p class="hint">Este navegador no permite avisos con la pantalla bloqueada. Abre Calle Segura en Chrome (Android o computador), o en iPhone agrégala a la pantalla de inicio, para recibirlos.</p>`;
   }
   if (pushState === 'denied') return `${title}<p class="hint">Los avisos están bloqueados para este sitio. Para activarlos, toca el candado junto a la dirección → Permisos → Notificaciones → Permitir, y recarga.</p>`;
