@@ -422,3 +422,4 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
   .rail .theme-btn{grid-column:5;grid-row:2}
   .rail .out{grid-column:6;grid-row:2}
 }
+.outbox-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--pr) 45%,var(--line));border-radius:16px;background:color-mix(in srgb,var(--pr) 10%,var(--surf));font-size:15px}.outbox-banner .btn{flex:none}

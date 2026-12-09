@@ -1,11 +1,11 @@
-const CACHE_NAME = 'calle-segura-v46';
+const CACHE_NAME = 'calle-segura-v47';
 const APP_BASE = self.registration.scope;
 const appAsset = path => new URL(path, APP_BASE).href;
 const APP_SHELL = [
   appAsset(''),
   appAsset('index.html'),
-  appAsset('codigo.css?v=24'),
-  appAsset('app.js?v=45'),
+  appAsset('codigo.css?v=25'),
+  appAsset('app.js?v=46'),
   appAsset('logo-calle-segura.png'),
   appAsset('logo-mark.svg?v=2'),
   appAsset('manifest.webmanifest')
@@ -55,6 +55,19 @@ self.addEventListener('notificationclick', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
+
+  // La librería del mapa viene de unpkg: se guarda la primera vez para que el
+  // formulario de reporte (y el botón "Usar mi ubicación") funcione sin señal.
+  if (request.method === 'GET' && url.origin === 'https://unpkg.com' && url.pathname.startsWith('/leaflet@')) {
+    event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+      if (response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+      }
+      return response;
+    })));
+    return;
+  }
 
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith(API_PATH)) return;
 

@@ -81,9 +81,10 @@ async function api(path, opts) {
       return {};
     });
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('El servidor tardó demasiado en responder. Intenta nuevamente.');
+    // error.offline: no hubo respuesta (sin señal o se agotó el tiempo); se puede reintentar.
+    if (error.name === 'AbortError') throw Object.assign(new Error('El servidor tardó demasiado en responder. Intenta nuevamente.'), { offline: true });
     // fetch lanza TypeError ("Failed to fetch") cuando no hay conexión: no mostrarlo en inglés.
-    if (error instanceof TypeError) throw new Error('No hay conexión con Calle Segura. Revisa tu internet e intenta nuevamente.');
+    if (error instanceof TypeError) throw Object.assign(new Error('No hay conexión con Calle Segura. Revisa tu internet e intenta nuevamente.'), { offline: true });
     throw error;
   } finally {
     window.clearTimeout(timeout);
@@ -96,6 +97,93 @@ async function api(path, opts) {
   }
   return d;
 }
+
+/* ---------- reportes sin señal ----------
+   Si no hay conexión, el reporte (con su foto) queda guardado en el teléfono
+   (IndexedDB) y se envía solo cuando vuelve la señal. El client_id hace que un
+   reintento nunca cree el reporte dos veces en el servidor. */
+const OUTBOX_DB = 'calle-segura-outbox';
+let outboxItems = [], outboxFlushing = false;
+function outboxStore(mode) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(OUTBOX_DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('reports', { keyPath: 'client_id' });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('reports', mode);
+      tx.oncomplete = () => open.result.close();
+      resolve(tx.objectStore('reports'));
+    };
+  });
+}
+const idbRequest = request => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+async function loadOutbox() {
+  try { outboxItems = await idbRequest((await outboxStore('readonly')).getAll()); } catch { outboxItems = []; }
+  updateOutboxBanner();
+  return outboxItems;
+}
+async function saveToOutbox(item) { await idbRequest((await outboxStore('readwrite')).put(item)); await loadOutbox(); }
+async function removeFromOutbox(clientId) { await idbRequest((await outboxStore('readwrite')).delete(clientId)); await loadOutbox(); }
+// Cada reporte se envía solo con la cuenta que lo creó.
+const myOutbox = () => S.user ? outboxItems.filter(item => item.email === S.user.email) : [];
+function newClientId() {
+  return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+function outboxBannerHtml() {
+  const pending = myOutbox().length;
+  if (pending) {
+    return `<div class="outbox-banner" role="status"><span>📤 <b>${pending === 1 ? '1 reporte guardado' : `${pending} reportes guardados`}</b> en este teléfono. ${pending === 1 ? 'Se enviará' : 'Se enviarán'} solo cuando vuelva la señal.</span><button class="btn sm" type="button" data-outbox-retry>Reintentar ahora</button></div>`;
+  }
+  if (S.offline && S.user) return '<div class="outbox-banner" role="status"><span>📴 <b>Sin conexión.</b> Igual puedes crear un reporte: quedará guardado y se enviará cuando vuelva la señal.</span></div>';
+  return '';
+}
+function updateOutboxBanner() {
+  const banner = document.getElementById('outbox-banner');
+  if (banner) banner.innerHTML = outboxBannerHtml();
+}
+function outboxBody(item) {
+  const fields = { ...item.report, client_id: item.client_id };
+  if (!item.photo) return fields;
+  const body = new FormData();
+  Object.entries(fields).forEach(([key, value]) => body.append(key, String(value)));
+  body.append('photo', item.photo, item.photoName || 'foto.jpg');
+  return body;
+}
+async function flushOutbox({ manual = false } = {}) {
+  if (outboxFlushing || !S.user || !myOutbox().length) return;
+  outboxFlushing = true;
+  let sent = 0;
+  try {
+    for (const item of myOutbox()) {
+      try {
+        await api('/api/reports', { method: 'POST', body: outboxBody(item) });
+        await removeFromOutbox(item.client_id);
+        sent++;
+      } catch (error) {
+        // Sin señal, sesión vencida o servidor caído: se guarda y se reintenta más tarde.
+        if (error.offline || error.status === 401 || error.status === 429 || error.status >= 500) {
+          if (manual) toast(error.offline ? 'Todavía no hay señal. Lo seguiremos intentando solo.' : error.message);
+          break;
+        }
+        // El servidor lo rechazó (p. ej. punto fuera de Lebu): reintentar no serviría.
+        await removeFromOutbox(item.client_id);
+        toast(`No se pudo enviar tu reporte guardado de «${item.report.category}»: ${error.message}`);
+      }
+    }
+  } finally { outboxFlushing = false; }
+  if (sent) {
+    S.offline = false;
+    toast(sent === 1 ? '📤 Se envió tu reporte guardado. ¡Gracias!' : `📤 Se enviaron ${sent} reportes guardados. ¡Gracias!`);
+    if (['', 'mapa', 'perfil'].includes(routeFromLocation())) render();
+  }
+}
+window.addEventListener('online', () => { S.offline = false; updateOutboxBanner(); flushOutbox(); });
+window.addEventListener('offline', () => { S.offline = true; updateOutboxBanner(); });
+window.setInterval(() => { if (myOutbox().length && navigator.onLine !== false) flushOutbox(); }, 30000);
+
 async function showReportPhoto(button) {
   const reportId = button.dataset.viewPhoto;
   button.disabled = true;
@@ -285,7 +373,7 @@ function shell(route, body) {
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : authRoute ? '' : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
     <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${themeButton()}${who}</div></header>
-    <main class="view">${body}${route === 'privacidad' ? '' : '<p class="legal"><a href="#/privacidad">Política de privacidad</a></p>'}</main>`;
+    <main class="view"><div id="outbox-banner">${outboxBannerHtml()}</div>${body}${route === 'privacidad' ? '' : '<p class="legal"><a href="#/privacidad">Política de privacidad</a></p>'}</main>`;
 }
 function muniShell(route, body) {
   const on = r => route === r ? 'on' : '';
@@ -910,6 +998,7 @@ async function render(skipData = false) {
   }
   resetIdleTimer();
   if (!S.user) S.reports = [];
+  if (S.user && myOutbox().length && navigator.onLine !== false) flushOutbox();
   const app = $('#app');
   if (route.startsWith('muni')) {
     if (!isStaff()) { return go('/ingresar', true); }
@@ -929,6 +1018,7 @@ async function render(skipData = false) {
   if (S.user && !skipData) {
     let shouldRefreshView = route === '' || route === 'mapa' || route === 'perfil' || route.startsWith('muni');
     const requests = [api('/api/reports').then(reports => {
+      if (S.offline) { S.offline = false; updateOutboxBanner(); }
       if (generation === renderGeneration && routeFromLocation() === route) S.reports = reports;
     }).catch(error => {
       if (generation !== renderGeneration || routeFromLocation() !== route) return;
@@ -939,6 +1029,10 @@ async function render(skipData = false) {
         S.users = [];
         S.notifications = [];
         localStorage.removeItem('cs_user');
+      } else if (error.offline) {
+        // Sin señal: en vez de un mensaje que tapa la pantalla, aviso fijo arriba.
+        S.offline = true;
+        updateOutboxBanner();
       } else {
         toast(error.message);
       }
@@ -1218,6 +1312,7 @@ document.addEventListener('click', async e => {
     openReportMap(reportRow.dataset.reportMap);
     return;
   }
+  if (t.closest('[data-outbox-retry]')) { await flushOutbox({ manual: true }); return; }
   if (t.closest('[data-theme-toggle]')) { applyTheme(effectiveTheme() === 'dark' ? 'light' : 'dark'); return; }
   const themeSet = t.closest('[data-theme-set]');
   if (themeSet) { applyTheme(themeSet.dataset.themeSet); return; }
@@ -1532,20 +1627,35 @@ document.addEventListener('submit', async e => {
     const category = $('#cat').value === 'Otro' ? $('#customcat').value.trim() : $('#cat').value;
     if (!category) { toast('Escribe qué está pasando'); return; }
     if (emergencyDescriptionMissing()) return;
+    const service = S.type === 'em' ? $('#service').value : '';
+    const report = { email: S.user.email, type: S.type, category, emergency_service: service, description: $('#desc').value, address: $('#addr').value, latitude: S.pick.lat, longitude: S.pick.lon };
+    const item = { client_id: newClientId(), email: S.user.email, report, photo: S.photo || null, photoName: S.photo?.name || '', saved_at: Date.now() };
+    const submitButtons = document.querySelectorAll('.report-submit');
+    submitButtons.forEach(button => { button.disabled = true; });
     try {
-      const service = S.type === 'em' ? $('#service').value : '';
-      const report = { email: S.user.email, type: S.type, category, emergency_service: service, description: $('#desc').value, address: $('#addr').value, latitude: S.pick.lat, longitude: S.pick.lon };
-      let body = report;
-      if (S.photo) {
-        body = new FormData();
-        Object.entries(report).forEach(([key, value]) => body.append(key, String(value)));
-        body.append('photo', S.photo, S.photo.name);
-      }
-      const created = await api('/api/reports', { method: 'POST', body });
+      // Sin señal no vale la pena esperar 15 segundos: se guarda de inmediato.
+      if (navigator.onLine === false) throw Object.assign(new Error('Sin conexión'), { offline: true });
+      const created = await api('/api/reports', { method: 'POST', body: outboxBody(item) });
       if (S.type === 'em' && category === 'Robo o asalto' && $('#track-location').checked) startLiveTracking(created.id);
       localStorage.setItem('cs_last_report', JSON.stringify({ id: created.id, createdAt: Date.now() }));
       S.pick = null; S.form = {}; clearReportPhoto(); toast('Reporte enviado. ¡Gracias!'); go('/mapa');
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      if (!err.offline) { toast(err.message); return; }
+      // Se anota la hora real, para que el personal sepa que ocurrió antes de llegar.
+      const when = new Date(item.saved_at).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const note = `\n[Creado sin señal el ${when}; enviado al volver la conexión]`;
+      item.report = { ...report, description: report.description.slice(0, 1000 - note.length) + note };
+      try { await saveToOutbox(item); } catch {
+        toast('No hay señal y no pudimos guardar el reporte en este teléfono. Intenta de nuevo cuando tengas conexión.');
+        return;
+      }
+      S.offline = true;
+      S.pick = null; S.form = {}; clearReportPhoto();
+      toast('📴 Sin señal: tu reporte quedó guardado en el teléfono y se enviará solo cuando vuelva la conexión.');
+      go('/mapa');
+    } finally {
+      submitButtons.forEach(button => { button.disabled = false; });
+    }
   }
 });
 document.addEventListener('keydown', e => {
@@ -1560,4 +1670,5 @@ document.addEventListener('keydown', e => {
 });
 window.addEventListener('hashchange', render);
 render().finally(() => setTimeout(() => $('#splash').classList.add('off'), 900));
+loadOutbox().then(() => flushOutbox());
 })();
