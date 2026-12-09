@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "cl.proyectocallesegura.android",
+      "sha256_cert_fingerprints": [
+        "9B:F6:38:D3:8A:84:EE:D0:0E:A0:B2:90:98:94:86:79:50:DF:78:7A:0E:2C:CC:E8:47:DF:4E:B0:5F:18:9A:B3"
+      ]
+    }
+  }
+]
