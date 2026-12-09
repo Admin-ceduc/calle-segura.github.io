@@ -468,7 +468,7 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 /* En la app Android el contenedor nativo ya deja espacio para las barras del sistema,
    pero el WebView igual informa env(safe-area-inset-*): sin esto el espacio se sumaba
    dos veces (franja azul arriba y barra inferior demasiado alta). */
-html.in-app body{padding-top:0!important;padding-bottom:0!important}
+html.in-app,html.in-app body{padding-top:0!important;padding-bottom:0!important;scroll-padding-top:0}
 html.in-app body::before{display:none}
 html.in-app header,html.in-app .rail{top:0!important}
 @media(max-width:860px){
