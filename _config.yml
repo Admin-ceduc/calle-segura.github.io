@@ -1,0 +1,2 @@
+# GitHub Pages: publicar la carpeta .well-known (assetlinks.json para la app Android)
+include: [".well-known"]
