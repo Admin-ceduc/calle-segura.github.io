@@ -809,7 +809,7 @@ function mResumen() {
     <div class="box" style="margin-top:16px"><h3>Últimos reportes</h3>${recientes.map(reportCard).join('') || '<p class="hint">Todavía no hay reportes.</p>'}</div>
     <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>
     ${muniStatsHtml(S.reports)}
-    <div class="box" style="margin-top:16px"><h3>Respaldo de datos</h3><p class="hint">El servidor guarda una copia automática cada día (últimos 30 días). Descarga una copia de vez en cuando y guárdala en otro lugar (computador, Drive) por si el servidor falla.</p><button class="btn ghost sm" type="button" data-backup-download>⬇️ Descargar respaldo</button></div>`;
+    <div class="box" style="margin-top:16px"><h3>Respaldo de datos</h3><p class="hint">El servidor guarda una copia automática cada día (últimos 30 días). Descarga una copia de vez en cuando y guárdala en otro lugar (computador, Drive) por si el servidor falla.</p><p id="backup-status" class="hint" aria-live="polite"></p><button class="btn ghost sm" type="button" data-backup-download>⬇️ Descargar respaldo</button></div>`;
 }
 // Botón para ver la contraseña escrita (en el celular es fácil equivocarse).
 function addPasswordToggles() {
@@ -844,8 +844,13 @@ function muniStatsHtml(reports) {
   const avgText = avg === null ? 'Sin reportes resueltos todavía'
     : avg < 1 ? 'Menos de 1 hora' : avg < 48 ? `${Math.round(avg)} horas` : `${Math.round(avg / 24)} días`;
   const resolvedPct = Math.round(reports.filter(r => r.status === 'Resuelto').length / reports.length * 100);
+  const rated = reports.filter(r => r.feedback);
+  const confirmed = rated.filter(r => r.feedback === 'solved').length;
+  const ratedKpi = rated.length
+    ? `<div><b>${Math.round(confirmed / rated.length * 100)}%</b><span>Confirmados por el vecino como solucionados (${confirmed} de ${rated.length} calificados)</span></div>`
+    : '<div><b>—</b><span>Aún ningún vecino ha calificado un reporte resuelto</span></div>';
   return `<div class="box muni-stats" style="margin-top:16px"><h3>Estadísticas</h3>
-    <div class="stat-kpis"><div><b>${avgText}</b><span>Tiempo promedio hasta resolver (aprox.)</span></div><div><b>${resolvedPct}%</b><span>De los reportes ya están resueltos</span></div></div>
+    <div class="stat-kpis"><div><b>${avgText}</b><span>Tiempo promedio hasta resolver (aprox.)</span></div><div><b>${resolvedPct}%</b><span>De los reportes ya están resueltos</span></div>${ratedKpi}</div>
     <div class="grid2"><div><h4>Reportes por mes</h4><div class="bars">${perMonth.map(m => `<div title="${m.em} emergencias"><b>${m.total}</b><i style="height:${m.total / maxMonth * 100}%"></i>${m.label}</div>`).join('')}</div></div>
     <div><h4>Lo más reportado</h4><ol class="hbars">${top.map(([name, n]) => `<li><span>${esc(name)}</span><b>${n}</b><i style="width:${n / top[0][1] * 100}%"></i></li>`).join('')}</ol></div></div></div>`;
 }
@@ -859,8 +864,24 @@ async function downloadBackup(button) {
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     toast('Respaldo descargado. Guárdalo en un lugar seguro: contiene datos personales.');
+    loadBackupStatus();
   } catch (error) { toast(error.message); }
   button.disabled = false;
+}
+// Recordatorio: la copia del servidor se pierde si el servidor falla o vence la cuenta.
+const BACKUP_REMIND_DAYS = 7;
+async function loadBackupStatus() {
+  const box = $('#backup-status');
+  if (!box) return;
+  try {
+    const { last_download: last } = await api('/api/backup/status');
+    const days = last ? Math.floor((Date.now() - reportDate(last)) / 864e5) : null;
+    const late = days === null || days >= BACKUP_REMIND_DAYS;
+    box.classList.toggle('backup-late', late);
+    box.innerHTML = days === null
+      ? '⚠️ <b>Nadie ha descargado todavía una copia fuera del servidor.</b> Descarga una ahora.'
+      : `${late ? '⚠️ ' : '✅ '}Última copia descargada ${ago(last)}.${late ? ` <b>Ya pasaron más de ${BACKUP_REMIND_DAYS} días: descarga una nueva.</b>` : ''}`;
+  } catch { box.textContent = ''; }
 }
 function prioritySort(reports) {
   const priorityOrder = { Urgente: 0, Alta: 1, Normal: 2 };
@@ -895,7 +916,7 @@ function muniReportRows() {
       <td>${esc(report.address || 'Sin dirección')}<br><a class="hint" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(report.latitude)}&mlon=${encodeURIComponent(report.longitude)}#map=18/${encodeURIComponent(report.latitude)}/${encodeURIComponent(report.longitude)}" target="_blank" rel="noopener">Ver en mapa</a></td>
       <td>${ago(report.created_at)}</td>
       <td>${report.has_photo && report.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${report.id}">Ver foto</button>` : '—'}</td>
-      <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
+      <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select>${report.feedback === 'solved' ? '<br><small class="feedback-tag ok">✅ El vecino confirmó</small>' : report.feedback === 'not_solved' && report.status !== 'Resuelto' ? `<br><small class="feedback-tag bad" title="${esc(report.feedback_comment || '')}">↩️ Reabierto por el vecino${report.feedback_comment ? `: «${esc(report.feedback_comment)}»` : ''}</small>` : ''}</td>
       <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
       <td><div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}${report.by_citizen ? `<button class="btn ghost sm false-btn" type="button" data-false-report="${report.id}">🚫 Falso</button>` : ''}</div></td>
@@ -1084,7 +1105,42 @@ async function loadMyWarnings() {
 function myReportsHtml() {
   const mine = S.reports.filter(r => r.is_mine);
   if (!mine.length) return '<p class="hint">Todavía no has hecho reportes. Cuando hagas uno, aquí verás cómo avanza y podrás conversar con la municipalidad.</p>';
-  return `<ul class="my-reports">${mine.map(r => `<li><div><b>${esc(r.category)}</b><small>#${r.id} · ${ago(r.created_at)}</small><div>${tag(r)}</div></div>${messagesButton(r, r.message_count && r.last_message_from_staff ? 'Te respondieron' : 'Conversación')}</li>`).join('')}</ul>`;
+  return `<ul class="my-reports">${mine.map(r => `<li><div><b>${esc(r.category)}</b><small>#${r.id} · ${ago(r.created_at)}</small><div>${tag(r)}</div>${feedbackHtml(r)}</div>${messagesButton(r, r.message_count && r.last_message_from_staff ? 'Te respondieron' : 'Conversación')}</li>`).join('')}</ul>`;
+}
+// Cuando la municipalidad marca "Resuelto", el autor confirma si de verdad quedó bien.
+function feedbackHtml(r) {
+  if (r.status === 'Resuelto' && !r.feedback) {
+    return `<div class="feedback-ask"><p>¿Quedó solucionado de verdad?</p><div class="row-actions"><button class="btn sm" type="button" data-feedback="${r.id}" data-solved="1">✅ Sí</button><button class="btn ghost sm" type="button" data-feedback="${r.id}" data-solved="0">❌ No, sigue igual</button></div></div>`;
+  }
+  if (r.feedback === 'solved') return '<small class="feedback-done">✅ Confirmaste que quedó solucionado. ¡Gracias!</small>';
+  if (r.feedback === 'not_solved' && r.status !== 'Resuelto') return '<small class="feedback-done">↩️ Lo reabriste: la municipalidad lo volverá a revisar.</small>';
+  return '';
+}
+async function sendFeedback(reportId, solved, comment = '') {
+  try {
+    await api(`/api/reports/${reportId}/feedback`, { method: 'POST', body: { solved, comment } });
+    toast(solved ? '¡Gracias por confirmar!' : 'Reporte reabierto: avisamos a la municipalidad.');
+    render();
+  } catch (error) { toast(error.message); }
+}
+function askNotSolved(reportId) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'history-dialog';
+  dialog.innerHTML = `<div class="history-head"><h2>¿Qué sigue mal?</h2><button class="btn ghost sm" type="button" data-close-history>Cancelar</button></div>
+    <p class="hint">El reporte vuelve a quedar «En curso» y avisamos a la municipalidad.</p>
+    <form class="msg-form"><label for="feedback-comment">Cuéntales qué falta (opcional)</label><textarea id="feedback-comment" rows="3" maxlength="300" placeholder="Ej.: arreglaron un poste pero los otros dos siguen apagados"></textarea><button class="btn pr" type="submit">Reabrir reporte</button></form>`;
+  dialog.addEventListener('click', event => { if (event.target === dialog || event.target.closest('[data-close-history]')) dialog.close(); });
+  dialog.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.target.querySelector('button').disabled = true;
+    const comment = dialog.querySelector('#feedback-comment').value.trim();
+    dialog.close();
+    await sendFeedback(reportId, false, comment);
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 function mUsuarios() {
   return `<h2>Usuarios</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Correo</th><th>Rol</th><th>Reportes</th><th>Advertencias</th><th></th></tr></thead><tbody>
@@ -1239,6 +1295,7 @@ async function render(skipData = false) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'perfil' ? vPerfil() : route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
     if (route === 'muni' && pushState === 'checking') refreshPushState();
+    if (route === 'muni') loadBackupStatus();
   } else {
     const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa, privacidad: vPrivacidad }[route] || vInicio;
     app.innerHTML = shell(route, v());
@@ -1582,6 +1639,12 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-live-alert-all]')) { clearLiveAlert(); go('/muni/reportes'); return; }
+  const feedbackButton = t.closest('[data-feedback]');
+  if (feedbackButton) {
+    if (feedbackButton.dataset.solved === '1') await sendFeedback(feedbackButton.dataset.feedback, true);
+    else askNotSolved(feedbackButton.dataset.feedback);
+    return;
+  }
   const dupView = t.closest('[data-dup-view]');
   if (dupView) { setPickerExpanded(false); openReportMap(dupView.dataset.dupView); return; }
   if (t.closest('[data-false-report]')) { showFalseReport(t.closest('[data-false-report]').dataset.falseReport); return; }

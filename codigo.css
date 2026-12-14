@@ -315,6 +315,11 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .msg-btn.waiting .msg-count{background:var(--em)}
 .dup-hint{margin-top:10px;padding:12px 14px;border:1.5px solid #E9A23B;border-radius:14px;background:color-mix(in srgb,#E9A23B 12%,transparent);font-size:14px;line-height:1.45}
 .dup-hint .row-actions{margin-top:8px}
+.feedback-ask{margin-top:8px;padding:10px 12px;border:1.5px solid var(--mint,#3ccf91);border-radius:12px}
+.feedback-ask p{margin:0 0 6px;font-weight:700}
+.feedback-done{display:block;margin-top:6px;color:var(--mute)}
+.feedback-tag{display:inline-block;margin-top:6px;font-weight:600}.feedback-tag.ok{color:#2e9e6b}.feedback-tag.bad{color:var(--em)}
+.backup-late{color:var(--em)}
 .totp-required{border-width:2px}
 .false-btn{color:var(--em)}.false-btn:hover{border-color:var(--em)}
 .false-dialog .warn-text{display:block;margin-top:6px;color:var(--em)}
@@ -518,7 +523,7 @@ html.in-app header,html.in-app .rail{top:0!important}
 
 /* ---------- estadísticas municipales ---------- */
 .muni-stats h4{margin:14px 0 4px;font-size:15px;color:var(--mute)}
-.stat-kpis{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 4px}
+.stat-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:8px 0 4px}
 .stat-kpis div{padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--mint) 45%,transparent)}
 .stat-kpis b{display:block;font-size:22px;letter-spacing:-.02em}
 .stat-kpis span{font-size:13px;color:var(--mute)}
