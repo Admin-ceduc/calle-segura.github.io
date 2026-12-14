@@ -326,6 +326,7 @@ function initMaps() {
 const icons = {
   grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  person: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -375,7 +376,7 @@ function shell(route, body) {
   const authRoute = ['ingresar', 'ingresar-codigo', 'registrar', 'verificar-correo', 'mfa'].includes(route);
   const who = S.user ? `<a class="ava" href="#/perfil" title="Ver perfil de ${esc(S.user.email)}" aria-label="Ver mi perfil">${esc(S.user.email[0].toUpperCase())}</a>` : authRoute ? '' : '<a class="btn pr sm" href="#/ingresar">Ingresar</a>';
   return `<header><div class="bar"><a class="logo" href="#/"><img src="logo-mark.svg?v=2" alt=""><span>Calle Segura</span></a>
-    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a></nav>${themeButton()}${who}</div></header>
+    <nav aria-label="Principal"><a class="${on('')}" href="#/">Inicio</a><a class="${on('mapa')}" href="#/mapa">Mapa</a><a class="${on('reportar')}" href="#/reportar">Reportar</a>${isStaff() ? '<a href="#/muni">Panel municipal</a>' : ''}</nav>${themeButton()}${who}</div></header>
     <main class="view"><div id="outbox-banner">${outboxBannerHtml()}</div>${body}${route === 'privacidad' ? '' : '<p class="legal"><a href="#/privacidad">Política de privacidad</a></p>'}</main>`;
 }
 function muniShell(route, body) {
@@ -386,6 +387,7 @@ function muniShell(route, body) {
     <a class="${on('muni')}" href="#/muni" title="Resumen">${ico('grid')}<span>Resumen</span>${liveBadgeHtml()}</a>
     <a class="${on('muni/reportes')}" href="#/muni/reportes" title="Reportes">${ico('list')}<span>Reportes</span>${nuevos ? `<span class="badge">${nuevos}</span>` : ''}</a>
     <a class="${on('muni/usuarios')}" href="#/muni/usuarios" title="Usuarios">${ico('users')}<span>Usuarios</span></a>
+    <a class="me ${on('perfil')}" href="#/perfil" title="Mi perfil" aria-label="Mi perfil">${ico('person')}<span>Mi perfil</span></a>
     ${themeButton()}<a class="out" href="#/salir" title="Salir" aria-label="Cerrar sesión">${ico('out')}<span>Cerrar sesión</span></a></nav>
     <div class="mmain view">${body}</div></div>`;
 }
@@ -634,7 +636,7 @@ function vLogin() {
     <button class="btn full ghost biometric" type="button" id="passkey-login">${ico('finger')} Ingresar con huella</button>
     <a class="btn full ghost" href="#/ingresar-codigo" data-code-login-start>${ico('mail')} Ingresar con código por correo</a>
     <p class="hint" style="margin-top:12px">¿No tienes cuenta? <a href="#/registrar">Crear una cuenta</a></p>
-    <p class="hint">Personal municipal: ingresa con las credenciales asignadas.</p></form>`;
+    <p class="hint">Personal municipal: ingresa con las credenciales asignadas. La huella entra a la cuenta en que la activaste.</p></form>`;
 }
 function vPerfil() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para ver tu perfil</h2><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -648,7 +650,7 @@ function vPerfil() {
   const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
   return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
     <section class="box phone-verification"><h3>Teléfono de contacto</h3><p class="hint">Guarda un número para que puedan contactarte por tus reportes. No enviamos SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><div class="phone-status">${phoneStatus}</div><button class="btn pr" type="submit" name="action" value="send">Guardar teléfono</button></form></section>
-    <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
+    <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><p class="hint" id="passkey-status"></p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
     <section class="box theme-box"><h3>Apariencia</h3><p class="hint">Elige cómo se ve Calle Segura en este dispositivo.</p><div class="seg" role="group" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => `<button type="button" data-theme-set="${value}" class="${themePref() === value ? 'on' : ''}" aria-pressed="${themePref() === value}">${text}</button>`).join('')}</div></section>
     ${isStaff() ? '' : `<section class="box notification-list"><h3>Mis reportes</h3>${myReportsHtml()}</section>`}
@@ -1074,7 +1076,8 @@ async function registerPasskey() {
     const credential = await navigator.credentials.create({ publicKey: options });
     const response = credential.response;
     await api('/api/passkey/register/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), attestationObject: bytesToB64(response.attestationObject) } } });
-    toast('Listo: ya puedes ingresar con tu huella en este teléfono');
+    toast(`Listo: tu huella ahora entra a ${S.user.email}`);
+    loadPasskeyStatus();
   } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo activar el ingreso con huella. Intenta nuevamente.')); }
 }
 async function loginWithPasskey() {
@@ -1083,8 +1086,23 @@ async function loginWithPasskey() {
     const credential = await navigator.credentials.get({ publicKey: options });
     const response = credential.response;
     S.user = await api('/api/passkey/login/verify', { method: 'POST', body: { id: credential.id, rawId: bytesToB64(credential.rawId), type: credential.type, response: { clientDataJSON: bytesToB64(response.clientDataJSON), authenticatorData: bytesToB64(response.authenticatorData), signature: bytesToB64(response.signature), userHandle: response.userHandle ? bytesToB64(response.userHandle) : null } } });
-    localStorage.setItem('cs_user', JSON.stringify(S.user)); toast('Hola, ' + personName(S.user)); go(isStaff() ? '/muni' : '/', true);
+    localStorage.setItem('cs_user', JSON.stringify(S.user));
+    toast(`Hola, ${personName(S.user)} · cuenta de ${ROLE_LABELS[S.user.role] || ROLE_LABELS.citizen}`);
+    go(isStaff() ? '/muni' : '/', true);
   } catch (error) { toast(passkeyErrorMessage(error, 'No se pudo ingresar con huella. Usa tu correo y contraseña.')); }
+}
+// Cada huella entra solo a la cuenta donde se activó: lo decimos claro para
+// quien tiene cuenta de vecino y de funcionario en el mismo teléfono.
+async function loadPasskeyStatus() {
+  const box = $('#passkey-status');
+  if (!box || !S.user) return;
+  try {
+    const { count } = await api('/api/passkey/status');
+    const who = `<b>${esc(S.user.email)}</b> (${ROLE_LABELS[S.user.role] || ROLE_LABELS.citizen})`;
+    box.innerHTML = count
+      ? `✅ Activada para esta cuenta: ${who}. Si tienes otra cuenta, actívala también estando dentro de ella y elige la cuenta al ingresar.`
+      : `Aún no está activada para ${who}. Ojo: la huella entra solo a la cuenta en que la actives.`;
+  } catch { box.textContent = ''; }
 }
 // Los errores de WebAuthn vienen del navegador, en inglés y en jerga técnica.
 function passkeyErrorMessage(error, fallback) {
@@ -1127,9 +1145,11 @@ async function render(skipData = false) {
   if (!S.user) S.reports = [];
   if (S.user && myOutbox().length && navigator.onLine !== false) flushOutbox();
   const app = $('#app');
-  if (route.startsWith('muni')) {
+  // El personal se queda siempre en su panel: el inicio de vecino lo confundía.
+  if (route === '' && isStaff()) return go('/muni', true);
+  if (route.startsWith('muni') || (route === 'perfil' && isStaff())) {
     if (!isStaff()) { return go('/ingresar', true); }
-    app.innerHTML = muniShell(route, route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
+    app.innerHTML = muniShell(route, route === 'perfil' ? vPerfil() : route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
     if (route === 'muni' && pushState === 'checking') refreshPushState();
   } else {
     const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa, privacidad: vPrivacidad }[route] || vInicio;
@@ -1141,6 +1161,7 @@ async function render(skipData = false) {
   addPasswordToggles();
   initMaps();
   document.querySelectorAll('#passkey-login, #register-passkey, #passkey-box').forEach(button => { button.hidden = !window.PublicKeyCredential; });
+  if (window.PublicKeyCredential) loadPasskeyStatus();
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
   if (S.user && !skipData) {
