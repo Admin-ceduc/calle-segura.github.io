@@ -252,6 +252,36 @@ function setPick(lat, lon, recenter) {
   drawPick(recenter);
   const hint = $('#pickhint');
   if (hint) hint.textContent = 'Lugar marcado. Para cambiarlo, toca otro punto del mapa.';
+  updateDuplicateHint();
+}
+// Reportes repetidos: si ya hay uno abierto de la misma categoría muy cerca, lo
+// mostramos antes de enviar. Los vecinos ven ubicaciones redondeadas (~100 m),
+// por eso el radio es amplio. Es solo un aviso: igual se puede enviar.
+const DUPLICATE_RADIUS_M = 200, DUPLICATE_MAX_AGE_DAYS = 14;
+function metersBetween(a, b) {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(h));
+}
+function findDuplicateReport() {
+  const category = $('#cat')?.value === 'Otro' ? $('#customcat')?.value.trim() : $('#cat')?.value;
+  if (!S.pick || !category) return null;
+  const since = Date.now() - DUPLICATE_MAX_AGE_DAYS * 864e5;
+  return S.reports
+    .filter(r => isActive(r) && r.status !== 'Resuelto' && r.category === category && reportDate(r.created_at) >= since)
+    .map(r => ({ report: r, meters: metersBetween(S.pick, { lat: +r.latitude, lon: +r.longitude }) }))
+    .filter(item => item.meters <= DUPLICATE_RADIUS_M)
+    .sort((a, b) => a.meters - b.meters)[0] || null;
+}
+function updateDuplicateHint() {
+  const box = $('#dup-hint');
+  if (!box) return;
+  const found = findDuplicateReport();
+  if (!found) { box.hidden = true; box.innerHTML = ''; return; }
+  const { report, meters } = found;
+  const where = meters < 50 ? 'en este mismo lugar' : `a unos ${Math.round(meters / 10) * 10} m`;
+  box.innerHTML = `<b>¿Es el mismo?</b> Ya hay un reporte de «${esc(report.category)}» ${where} (${ago(report.created_at)}, estado: ${esc(report.status)}). Si es el mismo ${report.type === 'em' ? 'caso' : 'problema'}, no hace falta reportarlo de nuevo${report.is_mine ? '' : ': la municipalidad ya está avisada'}. Si es otro o hay algo nuevo, envíalo igual.<div class="row-actions"><button class="btn ghost sm" type="button" data-dup-view="${report.id}">Ver ese reporte</button></div>`;
+  box.hidden = false;
 }
 function setPickerExpanded(expanded) {
   const panel = $('#picker-panel');
@@ -459,7 +489,7 @@ function vReportar() {
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
     <button class="btn full report-submit report-submit-desktop ${S.type}" style="margin-top:18px" type="submit">Enviar reporte</button></form>
-    <div class="box picker-panel" id="picker-panel"><div class="picker-head"><h3>Marca la ubicación</h3><div class="picker-head-actions"><button type="button" class="btn ghost sm" id="open-picker">Ampliar mapa</button><button type="button" class="btn ghost sm" id="close-picker" hidden>Cerrar mapa</button></div></div><button type="button" class="btn gps" id="usegps">⌖ Usar mi ubicación</button>${mapHTML('picker')}<p class="hint" id="pickhint">${S.pick ? 'Lugar marcado. Para cambiarlo, toca otro punto del mapa.' : 'Toca el mapa donde ocurre o usa tu ubicación.'}</p>
+    <div class="box picker-panel" id="picker-panel"><div class="picker-head"><h3>Marca la ubicación</h3><div class="picker-head-actions"><button type="button" class="btn ghost sm" id="open-picker">Ampliar mapa</button><button type="button" class="btn ghost sm" id="close-picker" hidden>Cerrar mapa</button></div></div><button type="button" class="btn gps" id="usegps">⌖ Usar mi ubicación</button>${mapHTML('picker')}<p class="hint" id="pickhint">${S.pick ? 'Lugar marcado. Para cambiarlo, toca otro punto del mapa.' : 'Toca el mapa donde ocurre o usa tu ubicación.'}</p><div class="dup-hint" id="dup-hint" role="status" hidden></div>
     <div class="report-mobile-actions"><button class="btn ghost" type="button" data-report-back="2">Volver a detalles</button><button class="btn full report-submit ${S.type}" type="submit" form="rform">Enviar reporte</button></div></div></div>`;
 }
 function setCustomCategory() {
@@ -649,7 +679,10 @@ function vPerfil() {
   </article>`).join('');
   const phone = S.user.phone_number || '';
   const phoneStatus = S.user.phone_verified ? '<span class="verified-badge">Teléfono verificado</span>' : '<span class="hint">Teléfono sin verificar</span>';
-  return `<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
+  const totpRequired = isStaff() && !S.user.totp_enabled
+    ? '<section class="box danger-box totp-required" role="alert"><h3>🔒 Activa la verificación en dos pasos</h3><p class="hint">Por seguridad, el panel municipal solo funciona con la verificación en dos pasos activada: así nadie puede entrar a tu cuenta aunque sepa tu contraseña. Actívala más abajo con Google Authenticator o Microsoft Authenticator y luego vuelve al <b>Resumen</b>.</p></section>'
+    : '';
+  return `${totpRequired}<section class="profile box"><div class="profile-avatar" aria-hidden="true">${esc(name[0].toUpperCase())}</div><div><p class="hint">Mi perfil</p><h2>${esc(name)}</h2><dl><div><dt>Correo</dt><dd>${esc(S.user.email)}</dd></div><div><dt>Tipo de cuenta</dt><dd>${role}</dd></div></dl><a class="btn full logout" href="#/salir">Cerrar sesión</a></div></section>
     <section class="box phone-verification"><h3>Teléfono de contacto</h3><p class="hint">Guarda un número para que puedan contactarte por tus reportes. No enviamos SMS.</p><form id="phone-form"><label for="phone-number">Número de teléfono</label><input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+56912345678" value="${esc(phone)}" required><div class="phone-status">${phoneStatus}</div><button class="btn pr" type="submit" name="action" value="send">Guardar teléfono</button></form></section>
     <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><p class="hint" id="passkey-status"></p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
@@ -1200,6 +1233,8 @@ async function render(skipData = false) {
   const app = $('#app');
   // El personal se queda siempre en su panel: el inicio de vecino lo confundía.
   if (route === '' && isStaff()) return go('/muni', true);
+  // El servidor no deja usar el panel sin verificación en dos pasos (STAFF_REQUIRE_TOTP).
+  if (route.startsWith('muni') && isStaff() && !S.user.totp_enabled) return go('/perfil', true);
   if (route.startsWith('muni') || (route === 'perfil' && isStaff())) {
     if (!isStaff()) { return go('/ingresar', true); }
     app.innerHTML = muniShell(route, route === 'perfil' ? vPerfil() : route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
@@ -1207,7 +1242,7 @@ async function render(skipData = false) {
   } else {
     const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa, privacidad: vPrivacidad }[route] || vInicio;
     app.innerHTML = shell(route, v());
-    if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
+    if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); updateDuplicateHint(); }
   }
   if (route === 'perfil') { mountTotpPanel(); refreshPushState(); loadMyWarnings(); }
   if (route === 'privacidad') fillPrivacyContact();
@@ -1547,6 +1582,8 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-live-alert-all]')) { clearLiveAlert(); go('/muni/reportes'); return; }
+  const dupView = t.closest('[data-dup-view]');
+  if (dupView) { setPickerExpanded(false); openReportMap(dupView.dataset.dupView); return; }
   if (t.closest('[data-false-report]')) { showFalseReport(t.closest('[data-false-report]').dataset.falseReport); return; }
   if (t.closest('#register-passkey')) { await registerPasskey(); return; }
   if (t.closest('#passkey-login')) { await loginWithPasskey(); return; }
@@ -1689,7 +1726,8 @@ document.addEventListener('change', async e => {
     return;
   }
   if (e.target.id === 'service') { saveReportForm(); setCategoryOptions(); setCustomCategory(); setReportPhotoVisibility(); return; }
-  if (e.target.id === 'cat') { saveReportForm(); setCustomCategory(); return; }
+  if (e.target.id === 'cat') { saveReportForm(); setCustomCategory(); updateDuplicateHint(); return; }
+  if (e.target.id === 'customcat') { updateDuplicateHint(); return; }
   if (e.target.id === 'muni-status-filter') { S.muniStatus = e.target.value; updateMuniReportRows(); return; }
   if (e.target.id === 'muni-type-filter') { S.muniType = e.target.value; updateMuniReportRows(); return; }
   if (e.target.id === 'muni-sort') { S.muniSort = e.target.value; localStorage.setItem('cs_muni_sort', S.muniSort); updateMuniReportRows(); return; }

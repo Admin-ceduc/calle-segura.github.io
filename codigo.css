@@ -313,6 +313,9 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .msg-count{display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:4px;padding:0 6px;border-radius:99px;background:var(--pr);color:#fff;font-size:12px;font-weight:800}
 .msg-btn.waiting{border-color:var(--em);color:var(--em)}
 .msg-btn.waiting .msg-count{background:var(--em)}
+.dup-hint{margin-top:10px;padding:12px 14px;border:1.5px solid #E9A23B;border-radius:14px;background:color-mix(in srgb,#E9A23B 12%,transparent);font-size:14px;line-height:1.45}
+.dup-hint .row-actions{margin-top:8px}
+.totp-required{border-width:2px}
 .false-btn{color:var(--em)}.false-btn:hover{border-color:var(--em)}
 .false-dialog .warn-text{display:block;margin-top:6px;color:var(--em)}
 .warning-list{margin:8px 0 0;padding-left:20px}.warning-list li{margin:6px 0}
