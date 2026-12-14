@@ -31,6 +31,7 @@ const S = {
   user: loadUser(), reports: [], users: [], notifications: [],
   filter: 'all', muniSearch: '', muniStatus: 'all', muniType: 'all',
   muniPriority: 'all', muniAssignee: 'all',
+  muniSort: localStorage.getItem('cs_muni_sort') === 'priority' ? 'priority' : 'recent',
   sel: null, type: 'em', pick: null, photo: null, form: {}, tracking: null
 };
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -762,6 +763,7 @@ function mResumen() {
   const urgentes = abiertos.filter(r => r.priority === 'Urgente').length;
   const sinAsignar = abiertos.filter(r => !r.assigned_to).length;
   const nuevos = prioritySort(abiertos).slice(0, 4);
+  const recientes = [...activos].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 4);
   const sinRevisar = S.reports.filter(r => r.status === 'Nuevo').length;
   const pendingLine = sinRevisar === 0 ? 'No hay reportes nuevos por revisar.'
     : sinRevisar === 1 ? '1 reporte nuevo espera revisión.'
@@ -771,6 +773,7 @@ function mResumen() {
     ${stats(activos)}
     <div class="grid2"><div class="box"><h3>Reportes por estado</h3><div class="bars">${STATUSES.map(s => `<div><b>${c(s)}</b><i style="height:${c(s) / max * 100}%"></i>${s}</div>`).join('')}</div></div>
     <div class="box"><h3>Requieren atención</h3>${nuevos.map(reportCard).join('') || '<p class="hint">Todo al día: no hay reportes abiertos.</p>'}</div></div>
+    <div class="box" style="margin-top:16px"><h3>Últimos reportes</h3>${recientes.map(reportCard).join('') || '<p class="hint">Todavía no hay reportes.</p>'}</div>
     <div class="box" style="margin-top:16px"><h3>Mapa</h3>${mapHTML('all')}</div>
     ${muniStatsHtml(S.reports)}
     <div class="box" style="margin-top:16px"><h3>Respaldo de datos</h3><p class="hint">El servidor guarda una copia automática cada día (últimos 30 días). Descarga una copia de vez en cuando y guárdala en otro lugar (computador, Drive) por si el servidor falla.</p><button class="btn ghost sm" type="button" data-backup-download>⬇️ Descargar respaldo</button></div>`;
@@ -836,7 +839,8 @@ function prioritySort(reports) {
 }
 function muniFilteredReports() {
   const query = S.muniSearch.trim().toLocaleLowerCase();
-  return prioritySort(S.reports.filter(report => {
+  const sort = S.muniSort === 'priority' ? prioritySort : list => [...list].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return sort(S.reports.filter(report => {
     const searchable = [report.category, report.description, report.address, report.assigned_name, report.assigned_email]
       .filter(Boolean).join(' ').toLocaleLowerCase();
     return (!query || searchable.includes(query))
@@ -867,11 +871,12 @@ function muniReportRows() {
 }
 function mReportes() {
   const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
-  return `<div class="report-toolbar"><div><h2>Reportes</h2><p class="hint">Ordenados por prioridad. Las emergencias aparecen destacadas.</p></div><button class="btn ghost" type="button" data-export-reports>Exportar CSV</button></div>
+  return `<div class="report-toolbar"><div><h2>Reportes</h2><p class="hint">Las emergencias y los urgentes aparecen destacados en rojo.</p></div><button class="btn ghost" type="button" data-export-reports>Exportar CSV</button></div>
     <div class="muni-filters">
       <label>Buscar<input id="muni-search" type="search" value="${esc(S.muniSearch)}" placeholder="Categoría, dirección o descripción"></label>
       <label>Estado<select id="muni-status-filter"><option value="all">Todos menos descartados</option>${STATUS_OPTIONS.map(status => `<option value="${status}" ${S.muniStatus === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
       <label>Tipo<select id="muni-type-filter"><option value="all">Todos</option><option value="em" ${S.muniType === 'em' ? 'selected' : ''}>Emergencia</option><option value="pr" ${S.muniType === 'pr' ? 'selected' : ''}>Problema</option></select></label>
+      <label>Orden<select id="muni-sort"><option value="recent">Más recientes primero</option><option value="priority" ${S.muniSort === 'priority' ? 'selected' : ''}>Por prioridad</option></select></label>
       <label>Prioridad<select id="muni-priority-filter"><option value="all">Todas</option>${['Urgente', 'Alta', 'Normal'].map(priority => `<option value="${priority}" ${S.muniPriority === priority ? 'selected' : ''}>${priority}</option>`).join('')}</select></label>
       <label>Responsable<select id="muni-assignee-filter"><option value="all">Todos</option><option value="none" ${S.muniAssignee === 'none' ? 'selected' : ''}>Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${S.muniAssignee === String(user.id) ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></label>
     </div>
@@ -1687,6 +1692,7 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'cat') { saveReportForm(); setCustomCategory(); return; }
   if (e.target.id === 'muni-status-filter') { S.muniStatus = e.target.value; updateMuniReportRows(); return; }
   if (e.target.id === 'muni-type-filter') { S.muniType = e.target.value; updateMuniReportRows(); return; }
+  if (e.target.id === 'muni-sort') { S.muniSort = e.target.value; localStorage.setItem('cs_muni_sort', S.muniSort); updateMuniReportRows(); return; }
   if (e.target.id === 'muni-priority-filter') { S.muniPriority = e.target.value; updateMuniReportRows(); return; }
   if (e.target.id === 'muni-assignee-filter') { S.muniAssignee = e.target.value; updateMuniReportRows(); return; }
   const assignment = e.target.closest('[data-assignment]');
