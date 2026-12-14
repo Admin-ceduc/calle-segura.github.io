@@ -653,7 +653,7 @@ function vPerfil() {
     <section class="box theme-box" id="passkey-box"><h3>Ingreso con huella</h3><p class="hint">Entra a Calle Segura con tu huella dactilar, sin escribir la contraseña. Tu huella no sale de este teléfono.</p><p class="hint" id="passkey-status"></p><button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button></section>
     <section class="box push-box theme-box" id="push-box">${pushPanelHtml()}</section>
     <section class="box theme-box"><h3>Apariencia</h3><p class="hint">Elige cómo se ve Calle Segura en este dispositivo.</p><div class="seg" role="group" aria-label="Tema">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => `<button type="button" data-theme-set="${value}" class="${themePref() === value ? 'on' : ''}" aria-pressed="${themePref() === value}">${text}</button>`).join('')}</div></section>
-    ${isStaff() ? '' : `<section class="box notification-list"><h3>Mis reportes</h3>${myReportsHtml()}</section>`}
+    ${isStaff() ? '' : `<section class="box danger-box" id="warnings-box" hidden></section><section class="box notification-list"><h3>Mis reportes</h3>${myReportsHtml()}</section>`}
     <section class="box notification-list"><h3>Avisos de tus reportes</h3>${notices || '<p class="hint">Todavía no tienes avisos. Aquí verás cuando cambie el estado de uno de tus reportes.</p>'}</section>
     ${isStaff() ? '' : `<section class="box danger-box"><h3>Eliminar mi cuenta</h3><p class="hint">Se borran para siempre tu cuenta, todos tus reportes con sus fotos y tus avisos. No se puede deshacer.</p><form id="delete-account-form"><label for="delete-confirm">Escribe <b>ELIMINAR</b> para confirmar</label><input id="delete-confirm" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="btn danger" type="submit">Eliminar mi cuenta</button></form></section>`}`;
 }
@@ -861,7 +861,7 @@ function muniReportRows() {
       <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select></td>
       <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
-      <td><div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}</div></td>
+      <td><div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}${report.by_citizen ? `<button class="btn ghost sm false-btn" type="button" data-false-report="${report.id}">🚫 Falso</button>` : ''}</div></td>
     </tr>`;
   }).join('') || '<tr><td colspan="10" class="hint">No hay reportes que coincidan con estos filtros.</td></tr>';
 }
@@ -995,14 +995,62 @@ async function showReportMessages(reportId) {
   dialog.showModal();
   scrollDown();
 }
+// Reporte falso: se elimina y su autor recibe una advertencia. Debe coincidir
+// con FALSE_REPORT_LIMIT de app.py (al llegar al límite la cuenta se bloquea).
+const FALSE_REPORT_LIMIT = 3;
+function showFalseReport(reportId) {
+  const report = S.reports.find(r => String(r.id) === String(reportId));
+  if (!report) return;
+  const author = S.users.find(u => u.id === report.author_id);
+  const next = (author?.warnings || 0) + 1;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'history-dialog false-dialog';
+  dialog.innerHTML = `<div class="history-head"><h2>Reporte falso · #${esc(reportId)}</h2><button class="btn ghost sm" type="button" data-close-history>Cancelar</button></div>
+    <p><b>${esc(report.category)}</b>${author ? ` · ${esc(author.email)}` : ''}</p>
+    <p class="hint">El reporte se <b>elimina para siempre</b> (con su foto y conversación) y el vecino recibe una advertencia.
+    ${next >= FALSE_REPORT_LIMIT ? `<b class="warn-text">Esta sería su advertencia ${next} de ${FALSE_REPORT_LIMIT}: su cuenta quedará bloqueada.</b>` : `Sería su advertencia ${next} de ${FALSE_REPORT_LIMIT}. Al llegar a ${FALSE_REPORT_LIMIT} la cuenta se bloquea.`}</p>
+    <form class="msg-form"><label for="false-reason">Motivo para el vecino (opcional)</label><textarea id="false-reason" rows="3" maxlength="300" placeholder="Ej.: fuimos al lugar y no había ningún problema"></textarea><button class="btn danger" type="submit">Eliminar y advertir</button></form>`;
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog || event.target.closest('[data-close-history]')) dialog.close();
+  });
+  dialog.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.target.querySelector('button');
+    button.disabled = true;
+    try {
+      const result = await api(`/api/reports/${reportId}/false`, { method: 'POST', body: { reason: dialog.querySelector('#false-reason').value.trim() } });
+      S.reports = S.reports.filter(r => String(r.id) !== String(reportId));
+      if (author) { author.warnings = result.warnings; if (result.blocked) author.is_blocked = 1; }
+      toast(result.blocked ? `Reporte eliminado. La cuenta llegó a ${result.warnings} advertencias y quedó bloqueada.` : `Reporte eliminado. El vecino recibió su advertencia ${result.warnings} de ${FALSE_REPORT_LIMIT}.`);
+      dialog.close();
+      render(true);
+    } catch (error) { toast(error.message); button.disabled = false; }
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+async function loadMyWarnings() {
+  const box = $('#warnings-box');
+  if (!box || !S.user || isStaff()) return;
+  try {
+    const { warnings, limit } = await api('/api/warnings');
+    if (!warnings.length) return;
+    const left = Math.max(limit - warnings.length, 0);
+    box.innerHTML = `<h3>⚠️ Advertencias (${warnings.length} de ${limit})</h3><p class="hint">La municipalidad eliminó ${warnings.length === 1 ? 'un reporte tuyo' : 'reportes tuyos'} por ser falso${warnings.length === 1 ? '' : 's'}. ${left ? `Si llegas a ${limit} advertencias tu cuenta se bloqueará (${left === 1 ? 'te queda 1' : `te quedan ${left}`}).` : 'Tu cuenta está bloqueada.'} Los reportes falsos le quitan tiempo a quienes atienden emergencias reales.</p>
+      <ul class="warning-list">${warnings.map(w => `<li><b>${esc(w.category || 'Reporte')}</b> · ${ago(w.created_at)}${w.reason ? `<br><span class="hint">Motivo: ${esc(w.reason)}</span>` : ''}</li>`).join('')}</ul>`;
+    box.hidden = false;
+  } catch {}
+}
 function myReportsHtml() {
   const mine = S.reports.filter(r => r.is_mine);
   if (!mine.length) return '<p class="hint">Todavía no has hecho reportes. Cuando hagas uno, aquí verás cómo avanza y podrás conversar con la municipalidad.</p>';
   return `<ul class="my-reports">${mine.map(r => `<li><div><b>${esc(r.category)}</b><small>#${r.id} · ${ago(r.created_at)}</small><div>${tag(r)}</div></div>${messagesButton(r, r.message_count && r.last_message_from_staff ? 'Te respondieron' : 'Conversación')}</li>`).join('')}</ul>`;
 }
 function mUsuarios() {
-  return `<h2>Usuarios</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Correo</th><th>Rol</th><th>Reportes</th><th></th></tr></thead><tbody>
-    ${S.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(ROLE_LABELS[u.role] || u.role)}${u.is_blocked ? ' · Bloqueado/a' : ''}</td><td>${u.reports}</td><td>${u.role === 'citizen' ? `<button class="blk ${u.is_blocked ? 'un' : ''}" data-block="${u.id}" data-to="${u.is_blocked ? 0 : 1}" aria-label="${u.is_blocked ? 'Desbloquear' : 'Bloquear'} a ${esc(u.email)}">${u.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<h2>Usuarios</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Correo</th><th>Rol</th><th>Reportes</th><th>Advertencias</th><th></th></tr></thead><tbody>
+    ${S.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(ROLE_LABELS[u.role] || u.role)}${u.is_blocked ? ' · Bloqueado/a' : ''}</td><td>${u.reports}</td><td>${u.role === 'citizen' ? `${u.warnings || 0} de ${FALSE_REPORT_LIMIT}` : '—'}</td><td>${u.role === 'citizen' ? `<button class="blk ${u.is_blocked ? 'un' : ''}" data-block="${u.id}" data-to="${u.is_blocked ? 0 : 1}" aria-label="${u.is_blocked ? 'Desbloquear' : 'Bloquear'} a ${esc(u.email)}">${u.is_blocked ? 'Desbloquear' : 'Bloquear'}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function mountTotpPanel() {
@@ -1156,7 +1204,7 @@ async function render(skipData = false) {
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); }
   }
-  if (route === 'perfil') { mountTotpPanel(); refreshPushState(); }
+  if (route === 'perfil') { mountTotpPanel(); refreshPushState(); loadMyWarnings(); }
   if (route === 'privacidad') fillPrivacyContact();
   addPasswordToggles();
   initMaps();
@@ -1494,6 +1542,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.closest('[data-live-alert-all]')) { clearLiveAlert(); go('/muni/reportes'); return; }
+  if (t.closest('[data-false-report]')) { showFalseReport(t.closest('[data-false-report]').dataset.falseReport); return; }
   if (t.closest('#register-passkey')) { await registerPasskey(); return; }
   if (t.closest('#passkey-login')) { await loginWithPasskey(); return; }
   if (t.closest('[data-code-login-start]')) { loginCodeEmail = $('#em')?.value.trim() || loginCodeEmail; loginCodeSent = false; }
