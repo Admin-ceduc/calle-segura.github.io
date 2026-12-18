@@ -1,4 +1,4 @@
-const CACHE_NAME = 'calle-segura-v64';
+const CACHE_NAME = 'calle-segura-v65';
 const APP_BASE = self.registration.scope;
 const appAsset = path => new URL(path, APP_BASE).href;
 const APP_SHELL = [
@@ -7,6 +7,8 @@ const APP_SHELL = [
   appAsset('codigo.css?v=38'),
   appAsset('app.js?v=61'),
   appAsset('logo-calle-segura.png'),
+  appAsset('icon-192.png'),
+  appAsset('favicon-32.png'),
   appAsset('logo-mark.svg?v=2'),
   appAsset('manifest.webmanifest')
 ];
@@ -36,7 +38,7 @@ self.addEventListener('push', event => {
     renotify: true,
     requireInteraction: urgent,
     vibrate: urgent ? [300, 150, 300, 150, 300] : [200],
-    icon: appAsset('logo-calle-segura.png'),
+    icon: appAsset('icon-192.png'),
     badge: appAsset('logo-mark.svg?v=2'),
     data: { url: appAsset(message.url || '#/muni') }
   }));
