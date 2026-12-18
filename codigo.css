@@ -320,6 +320,17 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .feedback-done{display:block;margin-top:6px;color:var(--mute)}
 .feedback-tag{display:inline-block;margin-top:6px;font-weight:600}.feedback-tag.ok{color:#2e9e6b}.feedback-tag.bad{color:var(--em)}
 .backup-late{color:var(--em)}
+/* Detalle del reporte fuera del mapa y validación de vecinos */
+.report-detail{position:relative;scroll-margin-top:90px}
+.report-detail .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.report-detail h3{margin:10px 0 2px;font-size:22px}.report-detail h3 small{font-size:14px;color:var(--mute);font-weight:600}
+.report-detail .detail-desc{font-size:17px;line-height:1.55;white-space:pre-line}
+.detail-photo{margin:12px 0}.detail-photo img{display:block;width:100%;max-height:420px;object-fit:contain;border-radius:14px;background:rgba(0,0,0,.18)}
+.detail-photo figcaption{margin-top:6px}
+.votes{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px}
+.votes p{margin:0 0 8px}.votes .btn.on{box-shadow:0 0 0 2px var(--mint,#3ccf91) inset}
+.votes-summary{margin:8px 0 0;font-size:13px}
+.card .row-actions{margin-top:8px}
 .totp-required{border-width:2px}
 .false-btn{color:var(--em)}.false-btn:hover{border-color:var(--em)}
 .false-dialog .warn-text{display:block;margin-top:6px;color:var(--em)}

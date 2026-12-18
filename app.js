@@ -280,7 +280,7 @@ function updateDuplicateHint() {
   if (!found) { box.hidden = true; box.innerHTML = ''; return; }
   const { report, meters } = found;
   const where = meters < 50 ? 'en este mismo lugar' : `a unos ${Math.round(meters / 10) * 10} m`;
-  box.innerHTML = `<b>¿Es el mismo?</b> Ya hay un reporte de «${esc(report.category)}» ${where} (${ago(report.created_at)}, estado: ${esc(report.status)}). Si es el mismo ${report.type === 'em' ? 'caso' : 'problema'}, no hace falta reportarlo de nuevo${report.is_mine ? '' : ': la municipalidad ya está avisada'}. Si es otro o hay algo nuevo, envíalo igual.<div class="row-actions"><button class="btn ghost sm" type="button" data-dup-view="${report.id}">Ver ese reporte</button></div>`;
+  box.innerHTML = `<b>¿Es el mismo?</b> Ya hay un reporte de «${esc(report.category)}» ${where} (${ago(report.created_at)}, estado: ${esc(report.status)}). Si es el mismo ${report.type === 'em' ? 'caso' : 'problema'}, no hace falta reportarlo de nuevo${report.is_mine ? '' : ': la municipalidad ya está avisada'}. Si es otro o hay algo nuevo, envíalo igual.<div class="row-actions"><button class="btn ghost sm" type="button" data-dup-view="${report.id}">Ver ese reporte</button>${!report.is_mine && VOTABLE.includes(report.status) && report.my_vote !== 'confirm' ? `<button class="btn sm" type="button" data-vote="confirm" data-report="${report.id}">👍 Confirmar ese en vez de crear otro</button>` : ''}</div>`;
   box.hidden = false;
 }
 function setPickerExpanded(expanded) {
@@ -334,8 +334,8 @@ function initMaps() {
       markerBounds.push(position);
       const marker = L.marker(position, { icon: markerIcon(r.type), title: r.category }).addTo(map);
       const service = r.type === 'em' && r.emergency_service ? `<br><small>Servicio: ${esc(r.emergency_service)}</small>` : '';
-      marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br>${esc(r.description || 'Sin descripción')}<br><small>${esc(r.address || 'Sin dirección')}</small>`);
-      if (!pick) marker.on('click', () => { S.sel = r.id; render(); });
+      marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br><small>${esc(r.address || 'Sin dirección')}</small>${kind === 'filtered' ? '<br><small>El detalle completo está junto al mapa.</small>' : `<br>${esc(r.description || 'Sin descripción')}`}`);
+      if (!pick) marker.on('click', () => { S.sel = r.id; render(); if (kind === 'filtered') showDetailSoon(); });
       if (!pick && S.sel === r.id) marker.openPopup();
     });
     if (pick) {
@@ -447,7 +447,73 @@ function vInicio() {
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
   const photo = r.has_photo && r.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${r.id}">📷 Ver foto</button>` : '';
-  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${photo}${r.is_mine ? messagesButton(r, 'Conversación') : ''}</div>`;
+  const detail = isStaff() ? '' : `<button type="button" class="btn ghost sm" data-pin="${r.id}">Ver detalle</button>`;
+  return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${votesSummary(r)}<div class="row-actions">${detail}${photo}${r.is_mine ? messagesButton(r, 'Conversación') : ''}</div></div>`;
+}
+// Validación de la comunidad: cuántos vecinos confirman o dicen que ya no está.
+const VOTABLE = ['Nuevo', 'Visto', 'En curso'];
+function votesSummary(r) {
+  const yes = r.confirm_count || 0, gone = r.gone_count || 0;
+  if (!yes && !gone) return '';
+  return `<p class="votes-summary">${yes ? `👍 <b>${yes}</b> ${yes === 1 ? 'vecino confirma' : 'vecinos confirman'}` : ''}${yes && gone ? ' · ' : ''}${gone ? `👋 <b>${gone}</b> ${gone === 1 ? 'dice' : 'dicen'} que ya no está` : ''}</p>`;
+}
+function votesHtml(r) {
+  if (r.is_mine) return `<div class="votes">${votesSummary(r) || '<p class="hint">Cuando otros vecinos confirmen tu reporte, lo verás aquí.</p>'}</div>`;
+  if (isStaff() || !VOTABLE.includes(r.status)) return votesSummary(r);
+  const btn = (vote, label) => `<button type="button" class="btn sm ${r.my_vote === vote ? 'on' : 'ghost'}" data-vote="${vote}" data-report="${r.id}" aria-pressed="${r.my_vote === vote}">${label}</button>`;
+  return `<div class="votes"><p><b>¿Lo has visto?</b> Ayuda a confirmar si este reporte es real.</p><div class="row-actions">${btn('confirm', `👍 Sí, está ahí (${r.confirm_count || 0})`)}${btn('gone', `👋 Ya no está (${r.gone_count || 0})`)}</div>${r.my_vote ? '<small class="hint">Toca de nuevo tu respuesta para quitarla.</small>' : ''}</div>`;
+}
+async function sendVote(reportId, vote) {
+  const report = S.reports.find(r => String(r.id) === String(reportId));
+  if (!report) return;
+  const next = report.my_vote === vote ? null : vote;
+  try {
+    const result = await api(`/api/reports/${reportId}/vote`, { method: 'POST', body: { vote: next } });
+    Object.assign(report, result);
+    toast(next === 'confirm' ? '¡Gracias! Confirmaste el reporte.' : next === 'gone' ? 'Gracias: avisaremos si varios vecinos dicen que ya no está.' : 'Quitaste tu respuesta.');
+    render(true);
+  } catch (error) { toast(error.message); }
+}
+// Detalle grande del reporte elegido, fuera del mapa (el mapa es chico).
+function reportDetail(r) {
+  const service = r.type === 'em' && r.emergency_service ? `<p><b>Servicio:</b> ${esc(r.emergency_service)}</p>` : '';
+  const photo = r.has_photo && r.can_view_photo
+    ? `<figure class="detail-photo"><img data-photo-src="${r.id}" alt="Foto del reporte: ${esc(r.category)}"><figcaption><button type="button" class="btn ghost sm" data-view-photo="${r.id}">🔍 Ver foto en grande</button></figcaption></figure>`
+    : r.has_photo ? '<p class="hint">📷 Este reporte tiene una foto que solo ve la municipalidad.</p>' : '';
+  return `<article class="box report-detail" id="report-detail" tabindex="-1" aria-labelledby="detail-title">
+    <div class="top"><div>${tag(r)}</div><button type="button" class="btn ghost sm" data-clear-detail>✕ Cerrar</button></div>
+    <h3 id="detail-title">${esc(r.category)} <small>#${r.id}</small></h3>
+    <p class="hint">Reportado ${ago(r.created_at)}${r.updated_at && r.updated_at !== r.created_at ? ` · actualizado ${ago(r.updated_at)}` : ''}</p>
+    ${service}<p class="detail-desc">${esc(r.description || 'Sin descripción')}</p>
+    <p>📍 ${esc(r.address || 'Sin dirección')}</p>
+    ${photo}${votesHtml(r)}
+    ${r.is_mine ? `<div class="row-actions">${messagesButton(r, 'Conversación con la municipalidad')}</div>` : ''}
+  </article>`;
+}
+// En el celular el detalle queda bajo el mapa: lo traemos a la vista.
+function showDetailSoon() {
+  window.setTimeout(() => {
+    const detail = $('#report-detail');
+    if (!detail) return;
+    const box = detail.getBoundingClientRect();
+    if (box.top < 0 || box.top > window.innerHeight * 0.6) detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    detail.focus({ preventScroll: true });
+  }, 60);
+}
+// Carga las fotos que se muestran dentro de la página (necesitan la sesión).
+const photoUrls = new Map();
+async function loadInlinePhotos() {
+  for (const img of document.querySelectorAll('img[data-photo-src]')) {
+    const id = img.dataset.photoSrc;
+    try {
+      if (!photoUrls.has(id)) {
+        const response = await fetch(`${API}/api/reports/${id}/photo`, { headers: S.user?.token ? { Authorization: `Bearer ${S.user.token}` } : {} });
+        if (!response.ok) throw new Error();
+        photoUrls.set(id, URL.createObjectURL(await response.blob()));
+      }
+      img.src = photoUrls.get(id);
+    } catch { img.closest('figure')?.remove(); }
+  }
 }
 function vMapa() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para ver el mapa</h2><p class="hint">Inicia sesión para ver los reportes de tu barrio y seguir los tuyos.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -458,14 +524,15 @@ function vMapa() {
     : '';
   const list = S.reports.filter(r => S.filter === 'all' || r.type === S.filter);
   const seg = [['all', 'Todos'], ['em', 'Emergencias'], ['pr', 'Problemas']].map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
-  const shown = S.sel ? list.filter(r => r.id === S.sel) : list;
+  const selected = S.sel ? S.reports.find(r => r.id === S.sel) : null;
+  const shown = selected ? [] : list;
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
   const emptyList = { all: 'Todavía no hay reportes.', em: 'No hay emergencias reportadas.', pr: 'No hay problemas reportados.' }[S.filter] || 'No hay reportes.';
   return `${confirmationBanner}<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtrar reportes por tipo">${seg}</div>
-    <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el detalle${S.sel ? ' · <a href="#/mapa" data-clear>quitar selección</a>' : ''}.</p>${reportAction}</div>
-    <div>${shown.map(reportCard).join('') || `<p class="hint">${emptyList}</p>`}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
+    <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el reporte completo${S.sel ? ' · <a href="#/mapa" data-clear>ver todos</a>' : ''}.</p>${reportAction}</div>
+    <div>${selected ? reportDetail(selected) : shown.map(reportCard).join('') || `<p class="hint">${emptyList}</p>`}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
 }
 function vReportar() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Necesitas una cuenta para que podamos hacer seguimiento.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -485,7 +552,7 @@ function vReportar() {
     <label for="desc" id="desc-label">Descripción (opcional)</label><textarea id="desc" maxlength="1000" aria-describedby="desc-hint" placeholder="Qué ves, desde cuándo, si hay personas en riesgo">${esc(f.desc || '')}</textarea><small class="hint" id="desc-hint" hidden>Obligatoria en emergencias: con una frase basta, por ejemplo «Choque de dos autos, hay un herido».</small>
     <label for="addr">Dirección o referencia (opcional)</label><input id="addr" value="${esc(f.addr || '')}" placeholder="Ej: Calle Prat con Calle Lira">
     <label class="hint report-track-label"><input id="track-location" type="checkbox" ${f.track ? 'checked' : ''}> <span>Compartir mi ubicación en vivo mientras esta página siga abierta, para que puedan ubicarte.</span></label>
-    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP. La achicamos antes de enviarla para que suba rápido.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div></div>
+    <div class="photo-upload" id="photo-field" hidden><label for="report-photo">Foto del lugar (opcional)</label><p class="hint">Tómala ahora o elígela de tu galería. JPG, PNG o WebP. La achicamos antes de enviarla para que suba rápido.</p><input id="report-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"><div class="photo-preview" id="photo-preview-wrap" hidden><img id="photo-preview" alt="Vista previa de la foto del reporte"><button class="btn ghost sm" type="button" data-remove-photo>Quitar foto</button></div><label class="hint report-track-label" id="photo-public-label"><input id="photo-public" type="checkbox"> <span>Mostrar la foto a los demás vecinos (así pueden confirmar lo que reportas). Evita que salgan caras o patentes.</span></label></div>
     <div class="report-step-nav"><button class="btn ghost" type="button" data-report-back="1">Volver</button><button class="btn" type="button" data-report-next="3">Elegir ubicación</button></div>
     </section>
     <button class="btn full report-submit report-submit-desktop ${S.type}" style="margin-top:18px" type="submit">Enviar reporte</button></form>
@@ -544,6 +611,9 @@ function setReportPhotoVisibility() {
   if (!field) return;
   const allowed = S.type === 'pr' || $('#service')?.value === 'Bomberos';
   field.hidden = !allowed;
+  // En emergencias la foto queda solo para la municipalidad (puede mostrar personas).
+  const publicLabel = $('#photo-public-label');
+  if (publicLabel) publicLabel.hidden = S.type !== 'pr';
   if (!allowed) clearReportPhoto();
 }
 let photoPreviewUrl = null;
@@ -912,7 +982,7 @@ function muniReportRows() {
     return `<tr class="${report.priority === 'Urgente' || report.type === 'em' ? 'priority-row' : ''}" data-report-map="${esc(report.id)}" tabindex="0" aria-label="Abrir ubicación del reporte ${esc(report.id)} en el mapa">
       <td><span class="tag ${report.type === 'em' ? 't-em' : 't-pr'}">${report.type === 'em' ? 'Emergencia' : 'Problema'}</span><br><span class="tag priority-tag p-${esc((report.priority || 'Normal').toLowerCase())}">${esc(report.priority || 'Normal')}</span></td>
       <td>${esc(report.category)}${report.type === 'em' && report.emergency_service ? `<br><small class="hint">${esc(report.emergency_service)}</small>` : ''}</td>
-      <td>${esc(report.description || 'Sin descripción')}${needsDetails ? '<br><small class="missing-detail">Faltan datos</small>' : ''}</td>
+      <td>${esc(report.description || 'Sin descripción')}${needsDetails ? '<br><small class="missing-detail">Faltan datos</small>' : ''}${votesSummary(report)}</td>
       <td>${esc(report.address || 'Sin dirección')}<br><a class="hint" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(report.latitude)}&mlon=${encodeURIComponent(report.longitude)}#map=18/${encodeURIComponent(report.latitude)}/${encodeURIComponent(report.longitude)}" target="_blank" rel="noopener">Ver en mapa</a></td>
       <td>${ago(report.created_at)}</td>
       <td>${report.has_photo && report.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${report.id}">Ver foto</button>` : '—'}</td>
@@ -1305,6 +1375,7 @@ async function render(skipData = false) {
   if (route === 'privacidad') fillPrivacyContact();
   addPasswordToggles();
   initMaps();
+  loadInlinePhotos();
   document.querySelectorAll('#passkey-login, #register-passkey, #passkey-box').forEach(button => { button.hidden = !window.PublicKeyCredential; });
   if (window.PublicKeyCredential) loadPasskeyStatus();
   if (route !== lastRoute) window.scrollTo(0, 0);
@@ -1710,7 +1781,10 @@ document.addEventListener('click', async e => {
     return;
   }
   const pin = t.closest('[data-pin]');
-  if (pin) { S.sel = +pin.dataset.pin; render(); return; }
+  if (pin) { S.sel = +pin.dataset.pin; render(); showDetailSoon(); return; }
+  if (t.closest('[data-clear-detail]')) { S.sel = null; render(); return; }
+  const voteButton = t.closest('[data-vote]');
+  if (voteButton) { voteButton.disabled = true; await sendVote(voteButton.dataset.report, voteButton.dataset.vote); return; }
   if (t.closest('[data-clear]')) { S.sel = null; }
   const nextStep = t.closest('[data-report-next]');
   if (nextStep) {
@@ -1968,6 +2042,7 @@ document.addEventListener('submit', async e => {
     if (emergencyDescriptionMissing()) return;
     const service = S.type === 'em' ? $('#service').value : '';
     const report = { email: S.user.email, type: S.type, category, emergency_service: service, description: $('#desc').value, address: $('#addr').value, latitude: S.pick.lat, longitude: S.pick.lon };
+    if (S.photo && S.type === 'pr' && $('#photo-public')?.checked) report.photo_public = 1;
     const item = { client_id: newClientId(), email: S.user.email, report, photo: S.photo || null, photoName: S.photo?.name || '', saved_at: Date.now() };
     const submitButtons = document.querySelectorAll('.report-submit');
     submitButtons.forEach(button => { button.disabled = true; });
