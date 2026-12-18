@@ -319,7 +319,8 @@ function initMaps() {
     const kind = el.dataset.leafletMap;
     const pick = kind === 'picker';
     const active = S.reports.filter(isActive);
-    const list = kind === 'filtered' ? active.filter(r => S.filter === 'all' || r.type === S.filter) : active;
+    const list = kind === 'filtered' ? active.filter(r => S.filter === 'all' || r.type === S.filter)
+      : kind === 'single' ? S.reports.filter(r => r.id === S.sel) : active;
     const point = pick ? S.pick : null;
     const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
     const center = point ? [point.lat, point.lon] : selectedReport ? [selectedReport.latitude, selectedReport.longitude] : LEBU_CENTER;
@@ -335,7 +336,10 @@ function initMaps() {
       const marker = L.marker(position, { icon: markerIcon(r.type), title: r.category }).addTo(map);
       const service = r.type === 'em' && r.emergency_service ? `<br><small>Servicio: ${esc(r.emergency_service)}</small>` : '';
       marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br><small>${esc(r.address || 'Sin dirección')}</small>${kind === 'filtered' ? '<br><small>El detalle completo está junto al mapa.</small>' : `<br>${esc(r.description || 'Sin descripción')}`}`);
-      if (!pick) marker.on('click', () => { S.sel = r.id; render(); if (kind === 'filtered') showDetailSoon(); });
+      if (!pick && kind !== 'single') marker.on('click', () => {
+        if (isStaff()) { go(`/muni/reporte/${r.id}`); return; }
+        S.sel = r.id; render(); if (kind === 'filtered') showDetailSoon();
+      });
       if (!pick && S.sel === r.id) marker.openPopup();
     });
     if (pick) {
@@ -447,7 +451,7 @@ function vInicio() {
 function reportCard(r) {
   const service = r.type === 'em' && r.emergency_service ? `<small>Servicio: ${esc(r.emergency_service)}</small>` : '';
   const photo = r.has_photo && r.can_view_photo ? `<button type="button" class="btn ghost sm photo-view" data-view-photo="${r.id}">📷 Ver foto</button>` : '';
-  const detail = isStaff() ? '' : `<button type="button" class="btn ghost sm" data-pin="${r.id}">Ver detalle</button>`;
+  const detail = isStaff() ? `<a class="btn ghost sm" href="#/muni/reporte/${r.id}">Ver detalle</a>` : `<button type="button" class="btn ghost sm" data-pin="${r.id}">Ver detalle</button>`;
   return `<div class="card" data-card="${r.id}"><div class="top"><div>${tag(r)}</div><small>${ago(r.created_at)}</small></div><h3>${esc(r.category)}</h3>${service}<p>${esc(r.description || 'Sin descripción')}</p><small>${esc(r.address || 'Sin dirección')}</small>${votesSummary(r)}<div class="row-actions">${detail}${photo}${r.is_mine ? messagesButton(r, 'Conversación') : ''}</div></div>`;
 }
 // Validación de la comunidad: cuántos vecinos confirman o dicen que ya no está.
@@ -979,7 +983,7 @@ function muniReportRows() {
   return muniFilteredReports().map(report => {
     const needsDetails = !report.description?.trim() || !report.address?.trim();
     const assignee = report.assigned_to ? String(report.assigned_to) : '';
-    return `<tr class="${report.priority === 'Urgente' || report.type === 'em' ? 'priority-row' : ''}" data-report-map="${esc(report.id)}" tabindex="0" aria-label="Abrir ubicación del reporte ${esc(report.id)} en el mapa">
+    return `<tr class="${report.priority === 'Urgente' || report.type === 'em' ? 'priority-row' : ''}" data-report-map="${esc(report.id)}" tabindex="0" aria-label="Abrir el detalle del reporte ${esc(report.id)}">
       <td><span class="tag ${report.type === 'em' ? 't-em' : 't-pr'}">${report.type === 'em' ? 'Emergencia' : 'Problema'}</span><br><span class="tag priority-tag p-${esc((report.priority || 'Normal').toLowerCase())}">${esc(report.priority || 'Normal')}</span></td>
       <td>${esc(report.category)}${report.type === 'em' && report.emergency_service ? `<br><small class="hint">${esc(report.emergency_service)}</small>` : ''}</td>
       <td>${esc(report.description || 'Sin descripción')}${needsDetails ? '<br><small class="missing-detail">Faltan datos</small>' : ''}${votesSummary(report)}</td>
@@ -989,7 +993,7 @@ function muniReportRows() {
       <td><select data-status="${report.id}" aria-label="Estado del reporte ${report.id}">${STATUS_OPTIONS.map(status => `<option ${status === report.status ? 'selected' : ''}>${status}</option>`).join('')}</select>${report.feedback === 'solved' ? '<br><small class="feedback-tag ok">✅ El vecino confirmó</small>' : report.feedback === 'not_solved' && report.status !== 'Resuelto' ? `<br><small class="feedback-tag bad" title="${esc(report.feedback_comment || '')}">↩️ Reabierto por el vecino${report.feedback_comment ? `: «${esc(report.feedback_comment)}»` : ''}</small>` : ''}</td>
       <td><select data-assignment="${report.id}" aria-label="Responsable del reporte ${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></td>
       <td><select data-priority="${report.id}" aria-label="Prioridad del reporte ${report.id}">${['Urgente', 'Alta', 'Normal'].map(priority => `<option ${priority === (report.priority || 'Normal') ? 'selected' : ''}>${priority}</option>`).join('')}</select></td>
-      <td><div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}${report.by_citizen ? `<button class="btn ghost sm false-btn" type="button" data-false-report="${report.id}">🚫 Falso</button>` : ''}</div></td>
+      <td><div class="row-actions"><a class="btn sm" href="#/muni/reporte/${report.id}">Ver detalle</a><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}${report.by_citizen ? `<button class="btn ghost sm false-btn" type="button" data-false-report="${report.id}">🚫 Falso</button>` : ''}</div></td>
     </tr>`;
   }).join('') || '<tr><td colspan="10" class="hint">No hay reportes que coincidan con estos filtros.</td></tr>';
 }
@@ -1045,6 +1049,33 @@ function exportMuniReports() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+// Detalle de un reporte para el personal, dentro del panel municipal (no en el
+// mapa de vecinos): mapa grande del punto, todo el detalle y las acciones.
+function mReportDetail(id) {
+  const report = S.reports.find(r => String(r.id) === String(id));
+  const back = '<a class="btn ghost sm" href="#/muni/reportes">← Volver a reportes</a>';
+  if (!report) return `${back}<div class="box" style="margin-top:16px"><p class="hint">${S.reports.length ? 'Este reporte no existe o fue eliminado.' : 'Cargando reporte…'}</p></div>`;
+  S.sel = report.id;
+  const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
+  const author = S.users.find(u => u.id === report.author_id);
+  const assignee = report.assigned_to ? String(report.assigned_to) : '';
+  const osm = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(report.latitude)}&mlon=${encodeURIComponent(report.longitude)}#map=18/${encodeURIComponent(report.latitude)}/${encodeURIComponent(report.longitude)}`;
+  const feedback = report.feedback === 'solved' ? '<p class="feedback-tag ok">✅ El vecino confirmó que quedó solucionado</p>'
+    : report.feedback === 'not_solved' && report.status !== 'Resuelto' ? `<p class="feedback-tag bad">↩️ Reabierto por el vecino${report.feedback_comment ? `: «${esc(report.feedback_comment)}»` : ''}</p>` : '';
+  return `<div class="report-toolbar">${back}<h2>Reporte <em>#${esc(report.id)}</em></h2></div>
+    <div class="two muni-detail"><div class="box">${mapHTML('single')}<p class="hint">📍 ${esc(report.address || 'Sin dirección')} · <a href="${osm}" target="_blank" rel="noopener">Abrir en OpenStreetMap</a></p></div>
+    <div>${reportDetail(report)}
+      <section class="box muni-detail-actions"><h3>Gestión</h3>
+        ${author ? `<p><b>Vecino:</b> ${esc(author.email)}${author.warnings ? ` · ⚠️ ${author.warnings} de ${FALSE_REPORT_LIMIT} advertencias` : ''}${author.is_blocked ? ' · Bloqueado/a' : ''}</p>` : ''}
+        ${feedback}
+        <div class="detail-controls">
+          <label>Estado<select data-status="${report.id}">${STATUS_OPTIONS.map(s => `<option ${s === report.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+          <label>Prioridad<select data-priority="${report.id}">${['Urgente', 'Alta', 'Normal'].map(p => `<option ${p === (report.priority || 'Normal') ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+          <label>Responsable<select data-assignment="${report.id}"><option value="">Sin asignar</option>${staff.map(user => `<option value="${user.id}" ${String(user.id) === assignee ? 'selected' : ''}>${esc(personName(user))}</option>`).join('')}</select></label>
+        </div>
+        <div class="row-actions"><button class="btn ghost sm" type="button" data-history="${report.id}">Historial</button>${messagesButton(report)}${report.by_citizen ? `<button class="btn ghost sm false-btn" type="button" data-false-report="${report.id}">🚫 Reporte falso</button>` : ''}</div>
+      </section></div></div>`;
 }
 function updateMuniReportRows() {
   const body = document.querySelector('.muni-table tbody');
@@ -1153,7 +1184,7 @@ function showFalseReport(reportId) {
       if (author) { author.warnings = result.warnings; if (result.blocked) author.is_blocked = 1; }
       toast(result.blocked ? `Reporte eliminado. La cuenta llegó a ${result.warnings} advertencias y quedó bloqueada.` : `Reporte eliminado. El vecino recibió su advertencia ${result.warnings} de ${FALSE_REPORT_LIMIT}.`);
       dialog.close();
-      render(true);
+      if (routeFromLocation().startsWith('muni/reporte/')) go('/muni/reportes'); else render(true);
     } catch (error) { toast(error.message); button.disabled = false; }
   });
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
@@ -1363,7 +1394,8 @@ async function render(skipData = false) {
   if (route.startsWith('muni') && isStaff() && !S.user.totp_enabled) return go('/perfil', true);
   if (route.startsWith('muni') || (route === 'perfil' && isStaff())) {
     if (!isStaff()) { return go('/ingresar', true); }
-    app.innerHTML = muniShell(route, route === 'perfil' ? vPerfil() : route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
+    const detailId = route.startsWith('muni/reporte/') ? route.split('/')[2] : null;
+    app.innerHTML = muniShell(route, route === 'perfil' ? vPerfil() : detailId ? mReportDetail(detailId) : route === 'muni/reportes' ? mReportes() : route === 'muni/usuarios' ? mUsuarios() : mResumen());
     if (route === 'muni' && pushState === 'checking') refreshPushState();
     if (route === 'muni') loadBackupStatus();
   } else {
@@ -1402,7 +1434,7 @@ async function render(skipData = false) {
         toast(error.message);
       }
     })];
-    if (route === 'muni/usuarios' || route === 'muni/reportes') {
+    if (route === 'muni/usuarios' || route === 'muni/reportes' || route.startsWith('muni/reporte/')) {
       requests.push(api('/api/users?email=' + encodeURIComponent(S.user.email)).then(users => {
         if (generation === renderGeneration && routeFromLocation() === route) S.users = users;
       }).catch(error => {
@@ -1660,6 +1692,7 @@ document.addEventListener('visibilitychange', () => {
 function openReportMap(reportId) {
   const report = S.reports.find(item => String(item.id) === String(reportId));
   if (!report) return;
+  if (isStaff()) { go(`/muni/reporte/${report.id}`); return; }
   S.sel = report.id;
   S.filter = 'all';
   go('mapa');
@@ -1782,7 +1815,7 @@ document.addEventListener('click', async e => {
   }
   const pin = t.closest('[data-pin]');
   if (pin) { S.sel = +pin.dataset.pin; render(); showDetailSoon(); return; }
-  if (t.closest('[data-clear-detail]')) { S.sel = null; render(); return; }
+  if (t.closest('[data-clear-detail]')) { S.sel = null; if (isStaff()) go('/muni/reportes'); else render(); return; }
   const voteButton = t.closest('[data-vote]');
   if (voteButton) { voteButton.disabled = true; await sendVote(voteButton.dataset.report, voteButton.dataset.vote); return; }
   if (t.closest('[data-clear]')) { S.sel = null; }

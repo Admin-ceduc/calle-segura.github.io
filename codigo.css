@@ -331,6 +331,12 @@ td select{width:auto;padding:6px 32px 6px 12px;border-radius:99px}
 .votes p{margin:0 0 8px}.votes .btn.on{box-shadow:0 0 0 2px var(--mint,#3ccf91) inset}
 .votes-summary{margin:8px 0 0;font-size:13px}
 .card .row-actions{margin-top:8px}
+.muni-detail{margin-top:12px;align-items:start}
+.muni-detail .leaflet-map{height:440px}
+.muni-detail-actions{margin-top:16px}
+.detail-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.detail-controls label{margin:0;font-size:13px}.detail-controls select{margin-top:4px}
+.report-toolbar>h2{margin:0}
 .totp-required{border-width:2px}
 .false-btn{color:var(--em)}.false-btn:hover{border-color:var(--em)}
 .false-dialog .warn-text{display:block;margin-top:6px;color:var(--em)}
