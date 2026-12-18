@@ -320,9 +320,9 @@ function initMaps() {
     const pick = kind === 'picker';
     const active = S.reports.filter(isActive);
     const list = kind === 'filtered' ? active.filter(r => S.filter === 'all' || r.type === S.filter)
-      : kind === 'single' ? S.reports.filter(r => r.id === S.sel) : active;
+      : kind === 'single' ? (S.single ? [S.single] : []) : active;
     const point = pick ? S.pick : null;
-    const selectedReport = !pick ? list.find(report => report.id === S.sel) : null;
+    const selectedReport = kind === 'single' ? list[0] : null;
     const center = point ? [point.lat, point.lon] : selectedReport ? [selectedReport.latitude, selectedReport.longitude] : LEBU_CENTER;
     const map = L.map(el, { zoomControl: true, maxBounds: LEBU_BOUNDS, maxBoundsViscosity: 1 }).setView(center, point ? 16 : selectedReport ? 17 : 14);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -335,10 +335,9 @@ function initMaps() {
       markerBounds.push(position);
       const marker = L.marker(position, { icon: markerIcon(r.type), title: r.category }).addTo(map);
       const service = r.type === 'em' && r.emergency_service ? `<br><small>Servicio: ${esc(r.emergency_service)}</small>` : '';
-      marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br><small>${esc(r.address || 'Sin dirección')}</small>${kind === 'filtered' ? '<br><small>El detalle completo está junto al mapa.</small>' : `<br>${esc(r.description || 'Sin descripción')}`}`);
+      if (kind === 'single') marker.bindPopup(`<strong>${esc(r.category)}</strong>${service}<br><small>${esc(r.address || 'Sin dirección')}</small>`);
       if (!pick && kind !== 'single') marker.on('click', () => {
-        if (isStaff()) { go(`/muni/reporte/${r.id}`); return; }
-        S.sel = r.id; render(); if (kind === 'filtered') showDetailSoon();
+        go(isStaff() ? `/muni/reporte/${r.id}` : `/reporte/${r.id}`);
       });
       if (!pick && S.sel === r.id) marker.openPopup();
     });
@@ -432,6 +431,71 @@ function stats(list) {
   const n = f => list.filter(f).length;
   return `<div class="stats"><div class="dk"><b>${list.length}</b><span>Reportes</span></div><div><b>${n(r => r.type === 'em')}</b><span>Emergencias</span></div><div><b>${n(r => r.type === 'pr')}</b><span>Problemas</span></div><div><b>${n(r => r.status === 'Resuelto')}</b><span>Resueltos</span></div></div>`;
 }
+// Reportes de ejemplo (no están en la base de datos): muestran cómo se ve un
+// reporte con foto mientras todavía hay pocos reportes reales destacados.
+const EXAMPLE_REPORTS = [
+  { id: 'ejemplo-1', example: true, type: 'pr', category: 'Bache o vereda dañada', status: 'En curso', priority: 'Normal',
+    description: 'Hoyo grande en la calzada, de casi un metro. De noche no se ve y ya cayó un ciclista. Pusimos un cono mientras tanto.',
+    address: 'Calle Prat con Av. Matta', latitude: -37.6089, longitude: -73.6512, photo: 'ejemplo-bache.svg', confirm_count: 7, gone_count: 0, when: 'Hace 2 días' },
+  { id: 'ejemplo-2', example: true, type: 'pr', category: 'Luminaria apagada', status: 'Visto', priority: 'Normal',
+    description: 'Tres postes seguidos sin luz en la cuadra. De noche queda muy oscuro y la gente evita pasar.',
+    address: 'Av. Santa Rosa con Calle Lira', latitude: -37.6118, longitude: -73.6468, photo: 'ejemplo-luminaria.svg', confirm_count: 4, gone_count: 0, when: 'Hace 5 días' },
+  { id: 'ejemplo-3', example: true, type: 'pr', category: 'Basura acumulada', status: 'Nuevo', priority: 'Normal',
+    description: 'Bolsas de basura acumuladas en la esquina hace una semana. Los perros las rompen y la basura llega a la calle.',
+    address: 'Esquina Saavedra con Pérez', latitude: -37.6066, longitude: -73.6551, photo: 'ejemplo-basura.svg', confirm_count: 3, gone_count: 1, when: 'Hace 1 día' }
+];
+const findReport = id => S.reports.find(r => String(r.id) === String(id)) || EXAMPLE_REPORTS.find(r => r.id === String(id));
+// Destacados: abiertos, con más confirmaciones de vecinos, con foto visible y recientes.
+function featuredReports() {
+  // Solo reportes abiertos con foto visible; si faltan, se completan con los ejemplos.
+  const real = S.reports.filter(r => isActive(r) && r.status !== 'Resuelto' && r.has_photo && r.can_view_photo)
+    .map(r => ({ r, score: (r.confirm_count || 0) * 3 - (r.gone_count || 0) * 2 + (r.type === 'em' ? 2 : 0) - (Date.now() - reportDate(r.created_at)) / 864e5 }))
+    .sort((a, b) => b.score - a.score).slice(0, 3).map(item => item.r);
+  return [...real, ...EXAMPLE_REPORTS].slice(0, 3);
+}
+function photoHtml(r, cls) {
+  if (r.example) return `<img class="${cls}" src="${r.photo}" alt="Imagen de ejemplo: ${esc(r.category)}" loading="lazy">`;
+  if (r.has_photo && r.can_view_photo) return `<img class="${cls}" data-photo-src="${r.id}" alt="Foto del reporte: ${esc(r.category)}">`;
+  return `<div class="${cls} no-photo ${r.type === 'em' ? 'em' : 'pr'}" aria-hidden="true">${r.type === 'em' ? '🚨' : '🛠'}</div>`;
+}
+function featuredHtml() {
+  const list = featuredReports();
+  return `<section class="featured"><div class="featured-head"><h2>Reportes <em>destacados</em></h2><a class="btn ghost sm" href="#/mapa">Ver todos en el mapa</a></div>
+    <div class="featured-grid">${list.map(r => `<a class="featured-card" href="#/reporte/${esc(r.id)}" aria-label="Ver ficha: ${esc(r.category)}">
+      ${photoHtml(r, 'featured-photo')}
+      <div class="featured-body"><div class="featured-tags">${tag(r)}${r.example ? '<span class="tag example-tag">Ejemplo</span>' : ''}</div>
+      <h3>${esc(r.category)}</h3><p>${esc((r.description || 'Sin descripción').slice(0, 110))}${(r.description || '').length > 110 ? '…' : ''}</p>
+      <small>📍 ${esc(r.address || 'Sin dirección')} · ${r.example ? r.when : ago(r.created_at)}</small>${votesSummary(r)}</div></a>`).join('')}</div></section>`;
+}
+// Ficha completa de un reporte: foto, ubicación en mapa e información.
+function vFicha(id) {
+  const r = findReport(id);
+  const back = `<a class="btn ghost sm" href="#/mapa" data-back>← Volver</a>`;
+  if (!r) return `${back}<div class="box" style="margin-top:16px"><p class="hint">${!S.user ? 'Ingresa para ver los reportes de tu barrio.' : S.reports.length ? 'Este reporte no existe o ya no está disponible.' : 'Cargando reporte…'}</p>${!S.user ? '<a class="btn" href="#/ingresar">Ingresar</a>' : ''}</div>`;
+  S.single = r; S.sel = r.id;
+  const service = r.type === 'em' && r.emergency_service ? `<div><dt>Servicio</dt><dd>${esc(r.emergency_service)}</dd></div>` : '';
+  const hasPicture = r.example || (r.has_photo && r.can_view_photo);
+  const photo = hasPicture
+    ? `<figure class="ficha-photo">${photoHtml(r, 'ficha-img')}${r.example ? '' : `<figcaption><button type="button" class="btn ghost sm" data-view-photo="${r.id}">🔍 Ver foto en pantalla completa</button></figcaption>`}</figure>`
+    : `<div class="ficha-photo ficha-nophoto">${r.has_photo ? '📷 La foto de este reporte solo la ve la municipalidad.' : '📷 Este reporte no tiene foto.'}</div>`;
+  return `<div class="ficha-top">${back}${r.example ? '<p class="example-banner">ℹ️ Este es un <b>reporte de ejemplo</b> para mostrar cómo funciona Calle Segura.</p>' : ''}</div>
+    <article class="ficha" aria-labelledby="ficha-title">
+      ${photo}
+      <div class="ficha-info box">
+        <div class="featured-tags">${tag(r)}${r.example ? '<span class="tag example-tag">Ejemplo</span>' : ''}</div>
+        <h2 id="ficha-title">${esc(r.category)}${r.example ? '' : ` <small>#${r.id}</small>`}</h2>
+        <p class="detail-desc">${esc(r.description || 'Sin descripción')}</p>
+        <dl class="ficha-data">
+          <div><dt>Reportado</dt><dd>${r.example ? r.when : ago(r.created_at)}</dd></div>
+          <div><dt>Estado</dt><dd>${esc(r.status)}</dd></div>${service}
+          <div><dt>Dirección</dt><dd>${esc(r.address || 'Sin dirección')}</dd></div>
+        </dl>
+        ${r.example ? votesSummary(r) : votesHtml(r)}
+        ${r.is_mine ? `<div class="row-actions">${messagesButton(r, 'Conversación con la municipalidad')}</div>` : ''}
+      </div>
+      <section class="ficha-map box"><h3>Ubicación</h3>${mapHTML('single')}<p class="hint">${r.example || !r.is_mine ? 'La ubicación que ven los vecinos es aproximada, para cuidar la privacidad de quien reporta.' : 'Solo tú y la municipalidad ven la ubicación exacta.'}</p></section>
+    </article>`;
+}
 function vInicio() {
   const passkeyAction = S.user ? `<button class="btn ghost" type="button" id="register-passkey">${ico('finger')} Activar ingreso con huella</button>` : '';
   const welcomePanel = S.user
@@ -442,6 +506,7 @@ function vInicio() {
     <div class="row"><a class="btn em" href="#/reportar">Reportar ahora</a><a class="btn ghost" href="#/mapa">Ver el mapa</a>${passkeyAction}</div>
     </div>
     ${welcomePanel}</section>
+    ${featuredHtml()}
     ${stats(S.reports.filter(isActive))}
     <h2>Así funciona</h2><div class="steps">
     <div class="box"><div class="n">1</div><h3>Cuéntanos qué pasa</h3><p>Elige si es una emergencia o un problema del barrio y agrega detalles si los tienes.</p></div>
@@ -494,16 +559,6 @@ function reportDetail(r) {
     ${r.is_mine ? `<div class="row-actions">${messagesButton(r, 'Conversación con la municipalidad')}</div>` : ''}
   </article>`;
 }
-// En el celular el detalle queda bajo el mapa: lo traemos a la vista.
-function showDetailSoon() {
-  window.setTimeout(() => {
-    const detail = $('#report-detail');
-    if (!detail) return;
-    const box = detail.getBoundingClientRect();
-    if (box.top < 0 || box.top > window.innerHeight * 0.6) detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    detail.focus({ preventScroll: true });
-  }, 60);
-}
 // Carga las fotos que se muestran dentro de la página (necesitan la sesión).
 const photoUrls = new Map();
 async function loadInlinePhotos() {
@@ -528,15 +583,14 @@ function vMapa() {
     : '';
   const list = S.reports.filter(r => S.filter === 'all' || r.type === S.filter);
   const seg = [['all', 'Todos'], ['em', 'Emergencias'], ['pr', 'Problemas']].map(([k, l]) => `<button class="${S.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('');
-  const selected = S.sel ? S.reports.find(r => r.id === S.sel) : null;
-  const shown = selected ? [] : list;
+  const shown = list;
   const reportAction = S.user
     ? '<a class="btn pr" href="#/reportar">Crear reporte</a>'
     : '<div class="map-login"><p class="hint">Para reportar necesitas ingresar.</p><a class="btn pr" href="#/ingresar">Ingresa para reportar</a></div>';
   const emptyList = { all: 'Todavía no hay reportes.', em: 'No hay emergencias reportadas.', pr: 'No hay problemas reportados.' }[S.filter] || 'No hay reportes.';
   return `${confirmationBanner}<h2>Mapa de <em>reportes</em></h2><div class="seg" role="group" aria-label="Filtrar reportes por tipo">${seg}</div>
-    <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin para ver el reporte completo${S.sel ? ' · <a href="#/mapa" data-clear>ver todos</a>' : ''}.</p>${reportAction}</div>
-    <div>${selected ? reportDetail(selected) : shown.map(reportCard).join('') || `<p class="hint">${emptyList}</p>`}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
+    <div class="two"><div class="box">${mapHTML('filtered')}<p class="hint">Toca un pin o un reporte de la lista para ver su ficha completa, con foto y ubicación.</p>${reportAction}</div>
+    <div>${shown.map(reportCard).join('') || `<p class="hint">${emptyList}</p>`}${S.tracking ? `<div class="box" style="margin-top:16px"><b>Seguimiento de emergencia activo</b><p class="hint">Tu ubicación se comparte mientras esta página permanezca abierta.</p><button class="btn ghost" type="button" data-stop-tracking>Detener seguimiento</button></div>` : ''}</div></div>`;
 }
 function vReportar() {
   if (!S.user) return `<div class="auth box"><h2>Ingresa para reportar</h2><p class="hint">Necesitas una cuenta para que podamos hacer seguimiento.</p><a class="btn full" style="margin-top:14px" href="#/ingresar">Ingresar</a></div>`;
@@ -1056,7 +1110,7 @@ function mReportDetail(id) {
   const report = S.reports.find(r => String(r.id) === String(id));
   const back = '<a class="btn ghost sm" href="#/muni/reportes">← Volver a reportes</a>';
   if (!report) return `${back}<div class="box" style="margin-top:16px"><p class="hint">${S.reports.length ? 'Este reporte no existe o fue eliminado.' : 'Cargando reporte…'}</p></div>`;
-  S.sel = report.id;
+  S.sel = report.id; S.single = report;
   const staff = S.users.filter(user => ['staff', 'admin'].includes(user.role) && !user.is_blocked);
   const author = S.users.find(u => u.id === report.author_id);
   const assignee = report.assigned_to ? String(report.assigned_to) : '';
@@ -1361,8 +1415,10 @@ function routeFromLocation() {
   const path = location.pathname.startsWith(BASE_PATH) ? location.pathname.slice(BASE_PATH.length) : location.pathname;
   return path.replace(/^\/+|\/+$/g, '');
 }
+let navigatedInApp = false;
 function go(path, replace = false) {
   const route = path.replace(/^\/+|\/+$/g, '');
+  if (!replace) navigatedInApp = true;
   history[replace ? 'replaceState' : 'pushState']({}, '', `#/${route}`);
   return render();
 }
@@ -1399,7 +1455,10 @@ async function render(skipData = false) {
     if (route === 'muni' && pushState === 'checking') refreshPushState();
     if (route === 'muni') loadBackupStatus();
   } else {
-    const v = { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa, privacidad: vPrivacidad }[route] || vInicio;
+    const fichaId = route.startsWith('reporte/') ? route.split('/')[1] : null;
+    if (fichaId && isStaff() && !fichaId.startsWith('ejemplo')) return go(`/muni/reporte/${fichaId}`, true);
+    const v = fichaId ? () => vFicha(fichaId)
+      : { '': vInicio, mapa: vMapa, reportar: vReportar, perfil: vPerfil, ingresar: vLogin, 'ingresar-codigo': vLoginCode, registrar: vRegister, 'verificar-correo': vVerifyEmail, mfa: vMfa, privacidad: vPrivacidad }[route] || vInicio;
     app.innerHTML = shell(route, v());
     if (route === 'reportar') { setEmergencyService(); setCategoryOptions(S.form.category); setCustomCategory(); setReportPhotoVisibility(); updateDuplicateHint(); }
   }
@@ -1413,7 +1472,7 @@ async function render(skipData = false) {
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
   if (S.user && !skipData) {
-    let shouldRefreshView = route === '' || route === 'mapa' || route === 'perfil' || route.startsWith('muni');
+    let shouldRefreshView = route === '' || route === 'mapa' || route === 'perfil' || route.startsWith('muni') || route.startsWith('reporte/');
     const requests = [api('/api/reports').then(reports => {
       if (S.offline) { S.offline = false; updateOutboxBanner(); }
       if (generation === renderGeneration && routeFromLocation() === route) S.reports = reports;
@@ -1692,10 +1751,7 @@ document.addEventListener('visibilitychange', () => {
 function openReportMap(reportId) {
   const report = S.reports.find(item => String(item.id) === String(reportId));
   if (!report) return;
-  if (isStaff()) { go(`/muni/reporte/${report.id}`); return; }
-  S.sel = report.id;
-  S.filter = 'all';
-  go('mapa');
+  go(isStaff() ? `/muni/reporte/${report.id}` : `/reporte/${report.id}`);
 }
 
 /* ---------- eventos ---------- */
@@ -1705,6 +1761,8 @@ document.addEventListener('click', async e => {
   if (link && link.origin === location.origin && link.getAttribute('href').startsWith('#/')) {
     e.preventDefault();
     if (link.matches('[data-clear]')) S.sel = null;
+    // "Volver" desde la ficha regresa a donde estaba (inicio o mapa), si vino desde la app.
+    if (link.matches('[data-back]') && navigatedInApp) { history.back(); return; }
     go(link.getAttribute('href').slice(1));
     return;
   }
@@ -1814,7 +1872,7 @@ document.addEventListener('click', async e => {
     return;
   }
   const pin = t.closest('[data-pin]');
-  if (pin) { S.sel = +pin.dataset.pin; render(); showDetailSoon(); return; }
+  if (pin) { go(`/reporte/${pin.dataset.pin}`); return; }
   if (t.closest('[data-clear-detail]')) { S.sel = null; if (isStaff()) go('/muni/reportes'); else render(); return; }
   const voteButton = t.closest('[data-vote]');
   if (voteButton) { voteButton.disabled = true; await sendVote(voteButton.dataset.report, voteButton.dataset.vote); return; }

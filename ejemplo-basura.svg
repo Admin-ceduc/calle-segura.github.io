@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Ilustración: bolsas de basura acumuladas junto a un muro en la esquina">
+  <defs>
+    <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe3f2"/><stop offset="1" stop-color="#eef5fa"/></linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#sky2)"/>
+  <rect x="0" y="120" width="800" height="250" fill="#d8c7a8"/>
+  <g stroke="#bfae8f" stroke-width="3"><path d="M0 170h800M0 220h800M0 270h800M0 320h800"/><path d="M80 120v50M240 120v50M400 120v50M560 120v50M720 120v50M160 170v50M320 170v50M480 170v50M640 170v50M80 220v50M240 220v50M400 220v50M560 220v50M720 220v50M160 270v50M320 270v50M480 270v50M640 270v50"/></g>
+  <path d="M0 360h800v140H0z" fill="#9aa0a8"/>
+  <path d="M0 360h800v12H0z" fill="#b7bcc3"/>
+  <ellipse cx="380" cy="430" rx="300" ry="30" fill="#000" opacity=".18"/>
+  <g>
+    <path d="M150 430c-30-10-34-70-4-100 10-12 26-18 40-12l8-22 14 4-4 20c30 10 44 50 30 84-8 20-40 34-84 26z" fill="#22262c"/>
+    <path d="M280 440c-40-6-60-70-30-110 14-18 40-24 60-14l10-20 14 6-6 20c36 18 46 70 22 100-14 16-40 22-70 18z" fill="#2f353d"/>
+    <path d="M420 445c-34-4-56-56-36-92 10-18 34-26 52-20l6-18 14 4-4 18c32 12 46 52 32 82-10 20-34 30-64 26z" fill="#1d6fa8"/>
+    <path d="M530 440c-28-8-34-58-10-84 10-10 24-14 36-10l6-16 12 4-4 16c26 10 36 42 24 70-8 16-34 26-64 20z" fill="#2a2f36"/>
+    <g fill="#fff" opacity=".18"><path d="M168 340c-8 20-8 44 2 62l8-2c-8-18-8-38-2-56zM298 350c-10 22-10 48 0 68l8-2c-8-20-8-42 0-62zM436 368c-8 18-8 40 0 56l8-2c-6-16-6-34 0-50z"/></g>
+  </g>
+  <g fill="#e8d36a"><rect x="640" y="410" width="34" height="18" rx="3" transform="rotate(-18 657 419)"/></g>
+  <g fill="#c94f3f"><rect x="610" y="430" width="22" height="12" rx="2" transform="rotate(12 621 436)"/></g>
+  <g fill="#7b5a3a"><path d="M660 380c10-14 34-14 44 0l-6 30h-32z"/></g>
+  <circle cx="98" cy="452" r="7" fill="#f3f3f3"/><circle cx="700" cy="456" r="6" fill="#f3f3f3"/>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Ilustración: calle de noche con tres postes de luz apagados y uno encendido al fondo">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b1430"/><stop offset="1" stop-color="#1d2b55"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe7a1" stop-opacity=".9"/><stop offset="1" stop-color="#ffe7a1" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#night)"/>
+  <g fill="#fff" opacity=".8"><circle cx="90" cy="50" r="1.6"/><circle cx="220" cy="90" r="1.2"/><circle cx="330" cy="40" r="1.4"/><circle cx="480" cy="70" r="1.2"/><circle cx="640" cy="45" r="1.6"/><circle cx="730" cy="110" r="1.2"/></g>
+  <circle cx="680" cy="80" r="26" fill="#e9eef8"/><circle cx="692" cy="72" r="24" fill="#0f1a3a"/>
+  <g fill="#18234a"><rect x="0" y="210" width="180" height="140"/><rect x="190" y="180" width="150" height="170"/><rect x="560" y="200" width="240" height="150"/></g>
+  <g fill="#f4c96b" opacity=".85"><rect x="30" y="240" width="26" height="22"/><rect x="220" y="215" width="24" height="26"/><rect x="600" y="230" width="30" height="22"/></g>
+  <path d="M0 340h800v160H0z" fill="#22283a"/>
+  <path d="M0 340h800v10H0z" fill="#3a4258"/>
+  <g fill="#c9a43a" opacity=".7"><path d="M90 420h70v8H90zM290 420h70v8h-70zM490 420h70v8h-70zM690 420h70v8h-70z"/></g>
+  <g fill="none" stroke="#5b6481" stroke-width="10" stroke-linecap="round">
+    <path d="M150 345V150q0-24 26-24h44"/><path d="M380 345V150q0-24 26-24h44"/><path d="M610 345V170q0-20 22-20h36"/>
+  </g>
+  <g fill="#3c435c"><rect x="206" y="118" width="40" height="16" rx="5"/><rect x="436" y="118" width="40" height="16" rx="5"/></g>
+  <rect x="658" y="142" width="36" height="15" rx="5" fill="#ffe08a"/>
+  <ellipse cx="676" cy="250" rx="120" ry="110" fill="url(#glow)"/>
+  <path d="M676 157 620 340h112z" fill="#ffe7a1" opacity=".18"/>
+  <g font-family="Arial, sans-serif" font-weight="700" fill="#ff8a7a" font-size="26"><text x="196" y="104">✕</text><text x="426" y="104">✕</text></g>
+</svg>

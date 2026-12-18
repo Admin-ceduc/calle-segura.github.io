@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-label="Ilustración: bache grande en la calzada con un cono de advertencia">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9cc9ee"/><stop offset="1" stop-color="#d9ecf8"/></linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c6370"/><stop offset="1" stop-color="#3b4049"/></linearGradient>
+    <radialGradient id="hole" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#1c1f24"/><stop offset=".7" stop-color="#2a2e35"/><stop offset="1" stop-color="#4a505a"/></radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#sky)"/>
+  <path d="M0 170h800v40H0z" fill="#b9c7a6"/>
+  <g fill="#e9e1cf" stroke="#c9bfa8" stroke-width="2">
+    <rect x="40" y="80" width="170" height="100"/><rect x="250" y="60" width="140" height="120"/><rect x="560" y="90" width="200" height="90"/>
+  </g>
+  <g fill="#7fa7c9"><rect x="60" y="105" width="34" height="30"/><rect x="120" y="105" width="34" height="30"/><rect x="275" y="85" width="30" height="34"/><rect x="335" y="85" width="30" height="34"/><rect x="590" y="110" width="40" height="28"/><rect x="680" y="110" width="40" height="28"/></g>
+  <path d="M0 200 800 200 800 500 0 500Z" fill="url(#road)"/>
+  <path d="M0 200h800v14H0z" fill="#9aa1ab"/>
+  <g fill="#f2d33b"><path d="M380 250h40l10 40h-60z" opacity=".9"/><path d="M365 340h70l14 70h-98z" opacity=".9"/></g>
+  <ellipse cx="270" cy="360" rx="170" ry="62" fill="url(#hole)"/>
+  <path d="M110 360c40-30 90-48 160-50 70 2 125 20 168 50" fill="none" stroke="#6b717c" stroke-width="6" stroke-linecap="round"/>
+  <g stroke="#2a2e35" stroke-width="4" fill="none" stroke-linecap="round"><path d="M120 395l-30 22M430 390l40 25M200 300l-18-30M350 305l20-28"/></g>
+  <ellipse cx="250" cy="372" rx="70" ry="16" fill="#516d86" opacity=".55"/>
+  <g transform="translate(560 270)">
+    <ellipse cx="45" cy="150" rx="70" ry="14" fill="#000" opacity=".25"/>
+    <path d="M-10 140h110l-12 10H2z" fill="#e5571f"/>
+    <path d="M30 0h30l36 140H-6z" fill="#f2701f"/>
+    <path d="M22 42h46l9 30H13zM9 96h72l8 28H1z" fill="#fff"/>
+  </g>
+</svg>
